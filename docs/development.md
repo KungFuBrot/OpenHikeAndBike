@@ -146,3 +146,5 @@ Published versions are signed with a key outside the repository: `keys/openfitbi
 1. Raise `version` in `pubspec.yaml` (also the number after `+`) and `appVersion` in `lib/config.dart`.
 2. `flutter analyze`, `flutter test`, `flutter build apk --release --target-platform android-arm64`
 3. `gh release create v1.2.3 OpenHikeAndBike-1.2.3.apk`
+
+Flutter writes the folder it builds in into the app. So build a release from a fresh clone in a neutral folder such as `C:/src/OpenHikeAndBike`, and check the result with `scripts/check_release.py` of [ActivityFinder](https://github.com/KungFuBrot/ActivityFinder).
