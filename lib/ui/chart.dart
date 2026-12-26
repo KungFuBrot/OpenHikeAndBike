@@ -45,6 +45,7 @@ class LineChart extends StatefulWidget {
     this.band,
     this.marker,
     this.isLive = false,
+    this.onTouch,
     this.height = 160,
   });
 
@@ -76,6 +77,9 @@ class LineChart extends StatefulWidget {
 
   /// Marks the newest point, which rings with every new value.
   final bool isLive;
+
+  /// Told which point the finger is at, and null when it is gone.
+  final ValueChanged<double?>? onTouch;
 
   final double height;
 
@@ -128,6 +132,16 @@ class _LineChartState extends State<LineChart> with TickerProviderStateMixin {
     return from == null
         ? to
         : from + (to - from) * Curves.easeInOut.transform(_move.value);
+  }
+
+  double? _touched;
+
+  void _touch(double? touchX) {
+    setState(() => _touchX = touchX);
+    final x = touchX == null ? null : _plot?.nearest(touchX).x;
+    if (x == _touched) return;
+    _touched = x;
+    widget.onTouch?.call(x);
   }
 
   @override
@@ -183,8 +197,8 @@ class _LineChartState extends State<LineChart> with TickerProviderStateMixin {
     final scheme = Theme.of(context).colorScheme;
     final low = points.map((p) => p.y).reduce(min);
     final high = points.map((p) => p.y).reduce(max);
-    void touch(Offset position) => setState(() => _touchX = position.dx);
-    void release() => setState(() => _touchX = null);
+    void touch(Offset position) => _touch(position.dx);
+    void release() => _touch(null);
     return Semantics(
       label: tr(
         '${widget.label}, von ${widget.formatY(low)} '
@@ -311,6 +325,15 @@ class _Plot {
   /// The pixels of a step along x.
   double widthOf(double step) => step / (x1 - x0) * area.width;
   double px(double x) => area.left + (x - x0) / (x1 - x0) * area.width;
+
+  /// The point nearest to a place on the display.
+  ChartPoint nearest(double px) {
+    final x = x0 + (px - area.left) / area.width * (x1 - x0);
+    return chart.points.reduce(
+      (a, b) => (a.x - x).abs() <= (b.x - x).abs() ? a : b,
+    );
+  }
+
   double py(double y) => area.bottom - (y - y0) / (y1 - y0) * area.height;
 
   /// The first and the last value of x, and one in the middle where there is
@@ -526,11 +549,7 @@ class _LinePainter extends CustomPainter {
   /// The value under the finger.
   void _reading(Canvas canvas, Size size, _Plot plot, double touched) {
     final area = plot.area;
-    final x =
-        plot.x0 + (touched - area.left) / area.width * (plot.x1 - plot.x0);
-    final hit = chart.points.reduce(
-      (a, b) => (a.x - x).abs() <= (b.x - x).abs() ? a : b,
-    );
+    final hit = plot.nearest(touched);
     final at = Offset(plot.px(hit.x), plot.py(hit.y));
     canvas.drawLine(
       Offset(at.dx, area.top),

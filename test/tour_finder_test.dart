@@ -18,6 +18,10 @@ import 'package:openfitbike/services/routing.dart';
 import 'package:openfitbike/services/tour_finder.dart';
 import 'package:openfitbike/services/tour_guide.dart';
 import 'package:openfitbike/ui/photo_screen.dart';
+import 'package:openfitbike/ui/ride_map.dart';
+import 'package:openfitbike/ui/tour_info_screen.dart';
+import 'package:openfitbike/ui/tour_preview_screen.dart';
+import 'package:openfitbike/ui/way_bar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'given_tour_test.dart' show alongPlaces;
@@ -153,8 +157,9 @@ void main() {
     await tester.pumpAndSettle();
 
     // The page of the way, first without its line.
-    expect(find.text('Infos und Bilder'), findsOneWidget);
+    expect(find.byType(TourPreviewScreen), findsOneWidget);
     expect(find.textContaining('gerade überlastet'), findsOneWidget);
+    expect(find.byType(RideMap).hitTestable(), findsNothing);
     FilledButton plan() => tester.widget(
       find.ancestor(
         of: find.text('Tour planen'),
@@ -165,8 +170,57 @@ void main() {
     lineIsBusy = false;
     await tap(find.text('Noch einmal versuchen'));
     expect(plan().onPressed, isNotNull);
+
+    // The map takes the upper half, the most important numbers are below it.
+    final map = tester.getRect(find.byType(RideMap).hitTestable());
+    expect(map.width, 360);
+    expect(map.height, greaterThan(200));
+    expect(find.text('6,6 km').hitTestable(), findsOneWidget);
+    expect(find.text('Anstieg').hitTestable(), findsOneWidget);
+    // BRouter is busy, so only the line is known.
+    await tester.scrollUntilVisible(
+      find.textContaining('nur die Linie bekannt'),
+      100,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView).last,
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(find.text('Für diese Tour nicht bekannt.'), findsWidgets);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip('Karte vergrößern'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(find.byType(RideMap).hitTestable()).height,
+      greaterThan(map.height * 1.8),
+    );
+    await tester.tap(find.byTooltip('Karte verkleinern'));
+    await tester.pumpAndSettle();
+
+    // Texts and pictures wait behind their own entry. Until then nobody asks
+    // Wikipedia.
+    expect(wiki.asked, isEmpty);
+    await tester.scrollUntilVisible(
+      find.text('Infos und Bilder'),
+      100,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView).last,
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tap(find.text('Infos und Bilder'));
     expect(find.text('Der Weg führt am Kramer entlang.'), findsOneWidget);
-    final page = find.byType(ListView).last;
+    // The pictures are a list of their own in it.
+    final page = find
+        .descendant(
+          of: find.byType(TourInfoScreen),
+          matching: find.byType(ListView),
+        )
+        .first;
     await tester.drag(page, const Offset(0, -2000));
     await tester.pumpAndSettle();
     expect(find.textContaining('Urheber und Lizenz'), findsOneWidget);
@@ -199,6 +253,8 @@ void main() {
     expect(find.text('2 von 2'), findsOneWidget);
     expect(find.text('Pflegersee'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await goBack(tester);
+    await tester.pumpAndSettle();
     await goBack(tester);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Tour planen'));
@@ -239,10 +295,33 @@ void main() {
     expect(find.text('Andere Richtung'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    // A saved tour still knows its infos and pictures.
-    await tap(find.byTooltip('Infos und Bilder'));
-    expect(find.text('Der Weg führt am Kramer entlang.'), findsOneWidget);
+    // A saved tour still has its page, now with all details.
+    await tap(find.byTooltip('Mehr zur Tour'));
+    expect(find.text('T4'), findsOneWidget);
     expect(find.text('Tour planen'), findsNothing);
+    final more = find
+        .descendant(
+          of: find.byType(ListView).last,
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.text('Untergrund'),
+      100,
+      scrollable: more,
+    );
+    expect(find.byType(WayBar), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Infos und Bilder'),
+      100,
+      scrollable: more,
+    );
+    expect(find.textContaining('Schwierigkeit T4'), findsOneWidget);
+    await tap(find.text('Infos und Bilder'));
+    expect(find.text('Der Weg führt am Kramer entlang.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await goBack(tester);
+    await tester.pumpAndSettle();
     await goBack(tester);
     await tester.pumpAndSettle();
 

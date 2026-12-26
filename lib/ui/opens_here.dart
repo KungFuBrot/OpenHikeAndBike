@@ -17,7 +17,7 @@ mixin OpensHere<T extends StatefulWidget> on State<T> {
   static const patience = Duration(seconds: 4);
 
   /// Older than this, the user may be somewhere else by now.
-  static const _fresh = Duration(minutes: 10);
+  static const fresh = Duration(minutes: 10);
 
   LatLng? here;
   bool _located = false;
@@ -33,7 +33,7 @@ mixin OpensHere<T extends StatefulWidget> on State<T> {
     final location = Services.of(context).location;
     final last = await location.last();
     if (!mounted) return false;
-    if (last != null && DateTime.now().difference(last.time) < _fresh) {
+    if (last != null && DateTime.now().difference(last.time) < fresh) {
       _open(last);
     }
     _impatient?.cancel();

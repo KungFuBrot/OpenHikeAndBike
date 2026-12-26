@@ -51,12 +51,15 @@ void main() {
   group('the profile of a route', () {
     test('knows the climb that is left', () {
       final profile = RouteProfile.of(hill())!;
+      expect(profile.points.first.x, 0);
       expect(profile.points.last.x, closeTo(2000, 2));
       expect(valueAt(profile.points, 1050), closeTo(155, 1));
       expect(profile.climbAfter(0), closeTo(100, 1));
       expect(profile.climbAfter(1000), closeTo(50, 1));
       expect(profile.climbAfter(1600), closeTo(0, 1));
       expect(profile.climbAfter(9999), 0);
+      expect(profile.highest, 200);
+      expect(profile.descent, closeTo(50, 1));
     });
 
     test('is left out when too little is known', () {

@@ -189,6 +189,19 @@ class TourLibrary extends ChangeNotifier {
       if (r.isFromFile) r,
   ];
 
+  /// A tour from a file with its turns and ground, once they were looked up.
+  PlannedRoute? detailsOf(GivenTour tour) => routes
+      .where((r) => r.id == tour.fileId && r.sections.isNotEmpty)
+      .firstOrNull;
+
+  /// Keeps what was looked up about a tour from a file. Then it needs no
+  /// network the next time.
+  Future<void> keepDetails(PlannedRoute route) async {
+    if (!route.isFromFile || route.sections.isEmpty) return;
+    // The user may have deleted it in the meantime.
+    if (routes.any((r) => r.id == route.id)) await saveRoute(route);
+  }
+
   /// Reads the way of a GPX file and keeps it, so that the user can choose it
   /// again later. A file that is already there changes nothing. Throws a
   /// [FormatException] with a message for the user.

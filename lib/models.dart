@@ -654,8 +654,8 @@ class PlannedRoute {
   /// Of a signposted way.
   final WayFacts? facts;
 
-  PlannedRoute withHeights(List<double?> heights) => PlannedRoute(
-    id: id,
+  PlannedRoute copyWith({String? id, List<double?>? heights}) => PlannedRoute(
+    id: id ?? this.id,
     name: name,
     sport: sport,
     created: created,
@@ -670,7 +670,7 @@ class PlannedRoute {
     busyShare: busyShare,
     preferPaths: preferPaths,
     bike: bike,
-    heights: heights,
+    heights: heights ?? this.heights,
     vias: vias,
     sections: sections,
     given: given,

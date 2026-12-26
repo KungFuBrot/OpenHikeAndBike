@@ -103,6 +103,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a chart tells which point the finger is at', (tester) async {
+    final touched = <double?>[];
+    await show(
+      tester,
+      LineChart(
+        label: 'Höhe',
+        points: const [
+          ChartPoint(0, 10),
+          ChartPoint(500, 60),
+          ChartPoint(1000, 20),
+        ],
+        color: Colors.green,
+        maxGap: double.infinity,
+        formatX: (x) => '$x m',
+        formatY: (y) => '$y m',
+        onTouch: touched.add,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final box = tester.getRect(find.byType(LineChart));
+    final gesture = await tester.startGesture(
+      box.centerRight - const Offset(2, 0),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    // Many small steps, but only three points.
+    for (var i = 0; i < 36; i++) {
+      await gesture.moveBy(const Offset(-10, 0));
+    }
+    await gesture.up();
+    await tester.pump();
+    // The tap ends where the drag begins.
+    expect(touched, [1000, null, 1000, 500, 0, null]);
+  });
+
   testWidgets('the bubble stays inside and names the selected bar', (
     tester,
   ) async {

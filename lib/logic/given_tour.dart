@@ -102,7 +102,7 @@ class GivenTour {
   final WayFacts? facts;
 
   /// Of a tour from a GPX file. The same file has the same one, so the app
-  /// keeps the tour under it.
+  /// keeps the tour under it. A part of it or its other direction has none.
   final String? fileId;
 
   late final double length = lengthOf(points);
@@ -115,6 +115,7 @@ class GivenTour {
     Sport? sport,
     TourLine? back,
     WayFacts? facts,
+    String? fileId,
   }) => GivenTour(
     name: name,
     sport: sport ?? this.sport,
@@ -129,10 +130,10 @@ class GivenTour {
   );
 
   GivenTour withSport(Sport sport) =>
-      _with(points, elevations, gaps, sport: sport, back: back);
+      _with(points, elevations, gaps, sport: sport, back: back, fileId: fileId);
 
   GivenTour withFacts(WayFacts facts) =>
-      _with(points, elevations, gaps, back: back, facts: facts);
+      _with(points, elevations, gaps, back: back, facts: facts, fileId: fileId);
 
   GivenTour get reversed => switch (back) {
     final back? => _with(
@@ -165,10 +166,7 @@ class GivenTour {
   GivenTour enteredAt(LatLng position) {
     final (distance: _, segment: i, fraction: t) = _nearest(position);
     final (a, b) = (points[i], points[i + 1]);
-    final entry = LatLng(
-      a.latitude + (b.latitude - a.latitude) * t,
-      a.longitude + (b.longitude - a.longitude) * t,
-    );
+    final entry = placeBetween(a, b, t);
     final (up, down) = (elevations[i], elevations[i + 1]);
     final height = up == null || down == null ? null : up + (down - up) * t;
     // The last point of a closed loop is the first one again.
@@ -422,10 +420,12 @@ List<PlannedRoute> levelHeights(List<PlannedRoute> parts) {
         final from = atStart ?? atEnd;
         final to = atEnd ?? atStart;
         if (from == null || to == null) return part;
-        return part.withHeights([
-          for (final (k, h) in own.indexed)
-            h == null ? null : h + from + (to - from) * k / (own.length - 1),
-        ]);
+        return part.copyWith(
+          heights: [
+            for (final (k, h) in own.indexed)
+              h == null ? null : h + from + (to - from) * k / (own.length - 1),
+          ],
+        );
       }(),
   ];
 }

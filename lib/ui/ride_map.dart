@@ -15,6 +15,9 @@ const trackColor = Color(0xFFF47230);
 const startColor = Color(0xFF008A17);
 const destinationColor = Color(0xFFC62828);
 
+/// Differs from all colours a route can have.
+const markedColor = Color(0xFF1B1F1E);
+
 /// What the screens ask of a map, no matter which one is shown. Zoom levels
 /// are those of OpenStreetMap.
 abstract class MapDriver {
@@ -99,6 +102,7 @@ class RideMap extends StatelessWidget {
     this.vias = const [],
     this.position,
     this.heading,
+    this.marked,
     this.fit = const [],
     this.guide,
     this.onTap,
@@ -137,6 +141,9 @@ class RideMap extends StatelessWidget {
   final List<LatLng> vias;
   final LatLng? position;
   final double? heading;
+
+  /// A place the user points at elsewhere, like in the elevation profile.
+  final LatLng? marked;
 
   /// Points that are visible at first.
   final List<LatLng> fit;

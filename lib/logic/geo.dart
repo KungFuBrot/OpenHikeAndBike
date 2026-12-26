@@ -28,6 +28,25 @@ double bearingBetween(LatLng a, LatLng b) {
   return (atan2(y, x) / _degree + 360) % 360;
 }
 
+/// The place on the straight line from [a] to [b], 0 is [a] and 1 is [b].
+LatLng placeBetween(LatLng a, LatLng b, double part) => LatLng(
+  a.latitude + (b.latitude - a.latitude) * part,
+  a.longitude + (b.longitude - a.longitude) * part,
+);
+
+/// The place that lies [metres] after the start of [way].
+LatLng placeAlong(List<LatLng> way, double metres) {
+  var rest = metres;
+  for (var i = 1; i < way.length; i++) {
+    final step = distanceBetween(way[i - 1], way[i]);
+    if (rest <= step) {
+      return placeBetween(way[i - 1], way[i], step == 0 ? 0 : rest / step);
+    }
+    rest -= step;
+  }
+  return way.last;
+}
+
 /// The direction in which a way starts. Its very first metres often lead across
 /// a junction or a yard and say little.
 double startBearing(List<LatLng> way) {

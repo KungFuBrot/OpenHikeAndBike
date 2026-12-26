@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
@@ -9,35 +7,15 @@ import '../logic/given_tour.dart';
 import '../logic/surroundings.dart';
 import '../models.dart';
 import '../services.dart';
-import '../services/routing.dart';
-import '../services/tour_finder.dart';
 import 'format.dart';
 import 'photo_screen.dart';
 import 'route_thumbnail.dart';
 import 'sport_picker.dart';
 
-String get busyHint => tr(
-  'Der Dienst ist gerade stark ausgelastet. Das kann bis zu einer Minute '
-      'dauern.',
-  'The service is very busy right now. This can take up to a minute.',
-);
-
-/// The length of a signposted way and what kind it is.
-List<String> factsOf(SignedWay way) => [
-  // With side trips, and in towns with both sides of a street.
-  '≈ ${formatDistance(way.length)}',
-  if (way.isLoop) tr('Rundtour', 'Round trip'),
-  if (way.isLongDistance) tr('Fernweg', 'Long-distance route'),
-  if (way.isMountainBike) 'Mountainbike',
-];
-
-/// Texts and pictures of a signposted way. Opened from the list, its line is
-/// still missing, and the page closes with the [GivenTour] to plan it.
+/// Texts and pictures of a signposted way.
 class TourInfoScreen extends StatefulWidget {
-  const TourInfoScreen({super.key, required GivenTour this.tour}) : way = null;
-  const TourInfoScreen.of(SignedWay this.way, {super.key}) : tour = null;
-  final GivenTour? tour;
-  final SignedWay? way;
+  const TourInfoScreen(this.tour, {super.key});
+  final GivenTour tour;
 
   @override
   State<TourInfoScreen> createState() => _TourInfoScreenState();
@@ -45,19 +23,13 @@ class TourInfoScreen extends StatefulWidget {
 
 class _TourInfoScreenState extends State<TourInfoScreen> {
   late final _services = Services.of(context);
-  late final WayFacts _facts = widget.way?.facts ?? widget.tour!.facts!;
-  late GivenTour? _tour = widget.tour;
-  String? _problem;
+  late final WayFacts _facts = widget.tour.facts!;
   Article? _article;
   Surroundings? _surroundings;
 
   /// Texts and pictures are still on their way, or did not come.
   bool _isLoading = true;
   bool _isIncomplete = false;
-
-  /// Tells the user when the service for the line takes its time.
-  Timer? _slow;
-  bool _isSlow = false;
 
   bool _showsAllText = false;
   bool _showsAllSights = false;
@@ -69,46 +41,14 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
-  @override
-  void dispose() {
-    _slow?.cancel();
-    super.dispose();
-  }
-
   Future<void> _load() async {
     setState(() {
-      _problem = null;
       _isLoading = true;
       _isIncomplete = false;
     });
-    // The text needs no line, so nobody has to wait for that.
-    await Future.wait([_loadLine(), _loadArticle()]);
-    if (mounted && _tour != null) await _loadSurroundings();
+    await _loadArticle();
+    if (mounted) await _loadSurroundings();
     if (mounted) setState(() => _isLoading = false);
-  }
-
-  Future<void> _loadLine() async {
-    final way = widget.way;
-    if (way == null || _tour != null) return;
-    _isSlow = false;
-    _slow?.cancel();
-    _slow = Timer(
-      const Duration(seconds: 6),
-      () => setState(() => _isSlow = true),
-    );
-    GivenTour? tour;
-    String? problem;
-    try {
-      tour = await _services.finder.load(way);
-    } on RoutingException catch (e) {
-      problem = e.message;
-    }
-    if (!mounted) return;
-    _slow?.cancel();
-    setState(() {
-      _tour = tour;
-      _problem = problem;
-    });
   }
 
   Future<void> _loadArticle() async {
@@ -126,7 +66,7 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
   Future<void> _loadSurroundings() async {
     try {
       final found = await _services.guide.along(
-        _tour!.points,
+        widget.tour.points,
         _facts,
         first: {?_facts.picture, ?_article?.picture}.toList(),
         onSights: (sights) {
@@ -154,12 +94,11 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
     }
   }
 
-  String get _name => widget.way?.name ?? widget.tour!.name;
+  String get _name => widget.tour.name;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final tour = _tour;
     final photos = _surroundings?.photos ?? const <Photo>[];
     final sights = [
       for (final s in _surroundings?.sights ?? const <Sight>[])
@@ -179,7 +118,7 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
           children: [
             if (photos.isNotEmpty)
               _Strip(photos)
-            else if (_isLoading && _problem == null)
+            else if (_isLoading)
               // Keeps the room, or the page would jump under the finger.
               Container(
                 height: _Strip.height,
@@ -191,10 +130,6 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
                 ),
               ),
             _header(context),
-            if (_problem case final problem?)
-              _Hint(problem, onAgain: _load)
-            else if (tour == null && _isSlow)
-              _Hint(busyHint),
             ..._about(context),
             if (sights.isNotEmpty) ...[
               Padding(
@@ -206,7 +141,7 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
               ),
               for (final sight
                   in _showsAllSights ? sights : sights.take(_fewSights))
-                _SightTile(sight, isLong: (tour?.length ?? 0) > 3000),
+                _SightTile(sight, isLong: widget.tour.length > 3000),
               if (!_showsAllSights && sights.length > _fewSights)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -224,7 +159,7 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
                   ),
                 ),
             ],
-            if (_isLoading && _problem == null)
+            if (_isLoading)
               Padding(
                 padding: const EdgeInsets.all(24),
                 child: Column(
@@ -232,12 +167,10 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
                   children: [
                     const CircularProgressIndicator(),
                     Text(
-                      tour == null
-                          ? tr('Der Weg wird geladen …', 'Loading the route …')
-                          : tr(
-                              'Infos und Bilder werden geladen …',
-                              'Loading info and pictures …',
-                            ),
+                      tr(
+                        'Infos und Bilder werden geladen …',
+                        'Loading info and pictures …',
+                      ),
                       style: theme.textTheme.bodySmall,
                     ),
                   ],
@@ -253,7 +186,7 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
                 ),
                 onAgain: _load,
               )
-            else if (isEmpty && _problem == null)
+            else if (isEmpty)
               _Hint(
                 tr(
                   'Zu diesem Weg ist nichts bekannt außer der Strecke.',
@@ -264,40 +197,19 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
           ],
         ),
       ),
-      bottomNavigationBar: widget.way == null
-          ? null
-          : SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                  ),
-                  onPressed: tour == null
-                      ? null
-                      : () => Navigator.pop(context, tour),
-                  icon: const Icon(Icons.route),
-                  label: Text(tr('Tour planen', 'Plan this tour')),
-                ),
-              ),
-            ),
     );
   }
 
   Widget _header(BuildContext context) {
     final theme = Theme.of(context);
-    final tour = _tour;
-    final way = widget.way;
+    final tour = widget.tour;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
       child: Row(
         spacing: 16,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          RouteThumbnail(
-            tour == null ? const [] : outline(tour.points),
-            fallback: sportIcon(way?.sport ?? tour!.sport),
-          ),
+          RouteThumbnail(outline(tour.points), fallback: sportIcon(tour.sport)),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -306,11 +218,8 @@ class _TourInfoScreenState extends State<TourInfoScreen> {
                 Text(_name, style: theme.textTheme.titleLarge),
                 Text(
                   [
-                    // The line is more exact than the sum of all parts.
-                    if (tour != null) formatDistance(tour.length),
-                    if (way != null) ...factsOf(way).skip(tour == null ? 0 : 1),
-                    if (way == null && tour!.isLoop)
-                      tr('Rundtour', 'Round trip'),
+                    formatDistance(tour.length),
+                    if (tour.isLoop) tr('Rundtour', 'Round trip'),
                   ].join('  ·  '),
                   style: theme.textTheme.bodyMedium,
                 ),

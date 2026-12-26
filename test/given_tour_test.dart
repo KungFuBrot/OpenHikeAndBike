@@ -108,6 +108,14 @@ RoutingService routing(
 );
 
 void main() {
+  test('finds a place along a line', () {
+    final way = [metres(0), metres(100), metres(100), metres(300)];
+    expect(distanceBetween(placeAlong(way, 0), metres(0)), lessThan(0.1));
+    expect(distanceBetween(placeAlong(way, 40), metres(40)), lessThan(0.1));
+    expect(distanceBetween(placeAlong(way, 250), metres(250)), lessThan(0.1));
+    expect(placeAlong(way, 999), way.last);
+  });
+
   // For the vibration before a turn.
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -522,10 +530,10 @@ void main() {
 
     test('come from BRouter when it finds the same way', () async {
       final asked = <Uri>[];
-      final (:route, :known, :problem) = await routing(
+      final (:route, :known, :problem) = (await routing(
         alongPlaces,
         asked,
-      ).follow(tourOf(line), id: 'x');
+      ).follow(tourOf(line), id: 'x'))!;
       expect(asked.single.queryParameters['profile'], 'trekking');
       expect(
         asked.single.queryParameters['lonlats']!.split('|').length,
@@ -547,10 +555,10 @@ void main() {
 
     test('are left out where BRouter goes another way', () async {
       final asked = <Uri>[];
-      final (:route, :known, :problem) = await routing(
+      final (:route, :known, :problem) = (await routing(
         (url) => alongPlaces(url, aside: 80),
         asked,
-      ).follow(tourOf(line), id: 'x');
+      ).follow(tourOf(line), id: 'x'))!;
       expect(asked.length, 1);
       expect(known, 0);
       expect(problem, isNull);
@@ -560,9 +568,9 @@ void main() {
 
     test('cover the rest when BRouter differs in one place', () async {
       final detour = [...line]..insert(16, metres(1550, 200));
-      final (:route, :known, :problem) = await routing(
+      final (:route, :known, :problem) = (await routing(
         (url) => alongPlaces(url, line: detour),
-      ).follow(tourOf(line), id: 'x');
+      ).follow(tourOf(line), id: 'x'))!;
       expect(problem, isNull);
       expect(known, closeTo(2700, 2), reason: '1500 to 1800 m is not the way');
       expect(route.points, line);
@@ -575,9 +583,9 @@ void main() {
     });
 
     test('do not matter when BRouter is busy', () async {
-      final (:route, :known, :problem) = await routing(
+      final (:route, :known, :problem) = (await routing(
         (_) => http.Response('busy', 400),
-      ).follow(tourOf(square), id: 'x');
+      ).follow(tourOf(square), id: 'x'))!;
       expect(problem, contains('überlastet'));
       expect(known, 0);
       expect(route.points, square);
@@ -586,14 +594,14 @@ void main() {
 
     test('are looked up between holes', () async {
       final asked = <Uri>[];
-      final (:route, :known, problem: _) = await routing(alongPlaces, asked)
+      final (:route, :known, problem: _) = (await routing(alongPlaces, asked)
           .follow(
             tourOf(
               [metres(0), metres(1500), metres(1900, 100), metres(1900, 1600)],
               gaps: {1},
             ),
             id: 'x',
-          );
+          ))!;
       expect(asked.length, 2);
       expect(known, closeTo(3000, 2));
       expect(route.points.length, 4);
@@ -606,12 +614,69 @@ void main() {
       );
     });
 
+    test('are looked up once for two pages', () async {
+      final asked = <Uri>[];
+      final service = routing(alongPlaces, asked);
+      final both = await Future.wait([
+        service.follow(tourOf(line), id: 'a'),
+        service.follow(tourOf([...line]), id: 'b'),
+      ]);
+      expect(asked.length, 1);
+      expect([for (final d in both) d!.route.id], ['a', 'b']);
+      expect(both.last!.route.sections, both.first!.route.sections);
+      await service.follow(tourOf(line), id: 'c');
+      expect(asked.length, 1);
+      // The other direction and another sport are something else.
+      await service.follow(tourOf(line).reversed, id: 'd');
+      await service.follow(tourOf(line, sport: Sport.hiking), id: 'e');
+      expect(asked.length, 3);
+    });
+
+    test('are asked for again after a failure', () async {
+      final asked = <Uri>[];
+      var busy = true;
+      final service = routing(
+        (url) => busy ? http.Response('busy', 400) : alongPlaces(url),
+        asked,
+      );
+      final first = await service.follow(tourOf(line), id: 'x');
+      expect(first!.problem, isNotNull);
+      busy = false;
+      final second = await service.follow(tourOf(line), id: 'x');
+      expect(second!.problem, isNull);
+      expect(second.known, closeTo(3000, 2));
+    });
+
+    test('stop once every page is closed', () async {
+      // Three requests long.
+      final long = [for (var i = 0; i <= 600; i++) metres(i * 100)];
+      final asked = <Uri>[];
+      var isOpen = true;
+      final service = routing((url) {
+        isOpen = false;
+        return alongPlaces(url);
+      }, asked);
+      expect(
+        await service.follow(tourOf(long), id: 'x', wanted: () => isOpen),
+        isNull,
+      );
+      expect(asked.length, 1);
+      // Another page still needs it.
+      isOpen = true;
+      final both = await Future.wait([
+        service.follow(tourOf(long), id: 'x', wanted: () => isOpen),
+        service.follow(tourOf(long), id: 'y'),
+      ]);
+      expect(asked.length, 4);
+      expect(both.last!.known, closeTo(60000, 50));
+    });
+
     test('tell how hard a hike is', () async {
       final asked = <Uri>[];
-      final (:route, known: _, problem: _) = await routing(
+      final (:route, known: _, problem: _) = (await routing(
         (url) => alongPlaces(url, tags: 'highway=path sac_scale=alpine_hiking'),
         asked,
-      ).follow(tourOf(line, sport: Sport.hiking), id: 'x');
+      ).follow(tourOf(line, sport: Sport.hiking), id: 'x'))!;
       expect(asked.single.queryParameters['profile:SAC_scale_limit'], '6');
       expect(route.grade, 4);
       expect(PlannedRoute.fromJson(route.toJson()).grade, 4);

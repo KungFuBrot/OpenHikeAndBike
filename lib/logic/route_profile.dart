@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import '../models.dart';
 import 'chart_data.dart';
 import 'geo.dart';
@@ -5,7 +7,13 @@ import 'given_tour.dart' show climbThreshold;
 
 /// The heights along a planned route.
 class RouteProfile {
-  RouteProfile._(this.points, this._along, this._climb);
+  RouteProfile._(
+    this.points,
+    this._along,
+    this._climb, {
+    required this.highest,
+    required this.descent,
+  });
 
   /// Height over the metres since the start.
   final List<ChartPoint> points;
@@ -13,6 +21,12 @@ class RouteProfile {
   /// Metres since the start at each known height, and the climb up to there.
   final List<double> _along;
   final List<double> _climb;
+
+  /// The highest place, in metres above sea level.
+  final double highest;
+
+  /// Metres downhill on the whole way.
+  final double descent;
 
   /// Null when too little is known. Routes saved by version 1.8 or older have
   /// no heights.
@@ -36,10 +50,14 @@ class RouteProfile {
     // these only share it out.
     final climbs = _climbs([for (final p in points) p.y]);
     final share = climbs.last == 0 ? 0.0 : route.ascent / climbs.last;
+    final thin = thinOut(points);
     return RouteProfile._(
-      thinOut(points),
+      // Averages would begin and end a little inside the way.
+      [points.first, ...thin.sublist(1, thin.length - 1), points.last],
       [for (final p in points) p.x],
       [for (final c in climbs) c * share],
+      highest: points.map((p) => p.y).reduce(max),
+      descent: max(0, route.ascent - (points.last.y - points.first.y)),
     );
   }
 

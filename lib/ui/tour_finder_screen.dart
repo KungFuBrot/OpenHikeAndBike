@@ -14,7 +14,7 @@ import 'format.dart';
 import 'ride_screen.dart';
 import 'route_thumbnail.dart';
 import 'sport_picker.dart';
-import 'tour_info_screen.dart';
+import 'tour_preview_screen.dart';
 
 /// How long a tour may be to show up in the list.
 enum _Length { all, short, medium, long }
@@ -132,10 +132,10 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
     _search();
   }
 
-  Future<void> _open(SignedWay way) async {
-    final tour = await Navigator.of(context).push(
-      MaterialPageRoute<GivenTour>(builder: (_) => TourInfoScreen.of(way)),
-    );
+  /// Shows a tour before the user takes it.
+  Future<void> _open(TourPreviewScreen preview) async {
+    final tour = await Navigator.of(context)
+        .push(MaterialPageRoute<GivenTour>(builder: (_) => preview));
     if (tour != null && mounted) Navigator.pop(context, tour);
   }
 
@@ -220,7 +220,9 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
         listenable: _services.library,
         builder: (context, _) => _FileRoutes(
           _services.library.fileRoutes,
-          onChosen: (route) => Navigator.pop(context, GivenTour.of(route)),
+          onChosen: (route) => _open(
+            TourPreviewScreen(tour: GivenTour.of(route), canPlan: true),
+          ),
           onDeleted: _delete,
         ),
       ),
@@ -366,7 +368,7 @@ class _TourFinderScreenState extends State<TourFinderScreen> {
       overflow: TextOverflow.ellipsis,
     ),
     trailing: const Icon(Icons.chevron_right),
-    onTap: () => _open(way),
+    onTap: () => _open(TourPreviewScreen.of(way)),
   );
 }
 

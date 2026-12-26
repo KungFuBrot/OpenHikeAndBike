@@ -32,6 +32,21 @@ class _UnknownProfile extends RoutingException {
       );
 }
 
+/// A tour from elsewhere with its turns, climbs, kinds of way and ground.
+///
+/// `known` are the metres with such details. `problem` tells why there are not
+/// more, in words for the user.
+typedef TourDetails = ({PlannedRoute route, double known, String? problem});
+
+/// Details that are being looked up, or were a moment ago.
+class _Lookup {
+  Future<TourDetails?>? result;
+
+  /// Asks the pages that wait for it whether they are still open.
+  final wanted = <bool Function()>[];
+  bool get isWanted => wanted.any((page) => page());
+}
+
 /// Finds places and routes. Both services use OpenStreetMap data.
 class RoutingService {
   RoutingService({
@@ -160,12 +175,47 @@ class RoutingService {
   /// finds the way between them. Where that is not the line itself, the line
   /// stays as it is.
   ///
-  /// [known] are the metres with such details. [problem] tells why there are
-  /// not more, in words for the user.
-  Future<({PlannedRoute route, double known, String? problem})> follow(
+  /// Two pages that show the same tour share one answer. Null when nobody
+  /// [wanted] it any more before it was complete.
+  Future<TourDetails?> follow(
     GivenTour tour, {
     required String id,
+    bool Function()? wanted,
   }) async {
+    final key = (
+      tour.name,
+      tour.sport,
+      Object.hashAll(tour.points),
+      Object.hashAll(tour.gaps),
+    );
+    if (!_lookups.containsKey(key) && _lookups.length >= 10) {
+      _lookups.remove(_lookups.keys.first);
+    }
+    final lookup = _lookups[key] ??= _Lookup();
+    lookup.wanted.add(wanted ?? () => true);
+    var isComplete = false;
+    try {
+      final found = await (lookup.result ??= _lookUp(tour, lookup));
+      if (found == null) return null;
+      isComplete = found.problem == null;
+      return (
+        route: found.route.copyWith(id: id),
+        known: found.known,
+        problem: found.problem,
+      );
+    } finally {
+      lookup.wanted.clear();
+      // What is missing can be there the next time.
+      if (!isComplete && identical(_lookups[key], lookup)) {
+        _lookups.remove(key);
+      }
+    }
+  }
+
+  /// The last tours, so that a second look needs no second request.
+  final _lookups = <Object, _Lookup>{};
+
+  Future<TourDetails?> _lookUp(GivenTour tour, _Lookup lookup) async {
     final parts = <PlannedRoute>[];
     var known = 0.0;
     var asked = 0;
@@ -179,6 +229,7 @@ class RoutingService {
       asked++;
       // The line is on the map already, so there is time for a second try.
       for (var i = 0; i < 2; i++) {
+        if (!lookup.isWanted) return null;
         try {
           for (final (part, isKnown) in await _match(piece)) {
             parts.add(part);
@@ -196,7 +247,7 @@ class RoutingService {
     return (
       route: joinRoutes(
         levelHeights(parts),
-        id: id,
+        id: newId(),
         name: tour.name,
         destination: Place(tour.name, tour.points.last),
         facts: tour.facts,

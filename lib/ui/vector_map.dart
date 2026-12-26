@@ -150,6 +150,11 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
         (c, s) => _paintPosition(c, s, heading: true),
       );
       await _addImage(
+        'marked',
+        const Size(26, 26),
+        (c, s) => _disc(c, s, markedColor, 3),
+      );
+      await _addImage(
         'start',
         const Size(40, 40),
         (c, s) => _paintIcon(c, s, Icons.trip_origin, startColor),
@@ -214,6 +219,7 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
     }
     if (old == null ||
         old.position != map.position ||
+        old.marked != map.marked ||
         old.heading != map.heading) {
       _set(
         MapSource.position,
@@ -225,6 +231,14 @@ class _VectorMapState extends State<VectorMap> implements MapDriver {
               icon: map.heading == null ? 'position' : 'heading',
               anchor: 'center',
               heading: map.heading ?? 0,
+            ),
+          if (map.marked case final p?)
+            (
+              lat: p.latitude,
+              lon: p.longitude,
+              icon: 'marked',
+              anchor: 'center',
+              heading: 0,
             ),
         ]),
       );

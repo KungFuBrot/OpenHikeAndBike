@@ -89,6 +89,7 @@ class _ClassicMapState extends State<ClassicMap> implements MapDriver {
       :destination,
       :vias,
       :position,
+      :marked,
       :fit,
       :guide,
       :openAt,
@@ -163,6 +164,13 @@ class _ClassicMapState extends State<ClassicMap> implements MapDriver {
                 width: 36,
                 height: 36,
                 child: _PositionDot(heading: widget.map.heading),
+              ),
+            if (marked case final p?)
+              Marker(
+                point: p,
+                width: 26,
+                height: 26,
+                child: const _PositionDot(color: markedColor),
               ),
           ],
         ),
@@ -260,13 +268,14 @@ class _LineState extends State<_Line> with SingleTickerProviderStateMixin {
 }
 
 class _PositionDot extends StatelessWidget {
-  const _PositionDot({this.heading});
+  const _PositionDot({this.heading, this.color = routeColor});
   final double? heading;
+  final Color color;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: routeColor,
+      color: color,
       shape: BoxShape.circle,
       border: Border.all(color: Colors.white, width: 3),
       boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 4)],

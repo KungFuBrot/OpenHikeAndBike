@@ -21,7 +21,8 @@ import 'ride_screen.dart';
 import 'sport_picker.dart';
 import 'stat_grid.dart';
 import 'tour_finder_screen.dart';
-import 'tour_info_screen.dart';
+import 'tour_notes.dart';
+import 'tour_preview_screen.dart';
 import 'way_bar.dart';
 
 /// Plans a bike route from start to destination.
@@ -63,6 +64,9 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
 
   /// A tour from elsewhere, which takes the place of start and destination.
   GivenTour? _given;
+
+  /// The part and the direction of [_given] that the map shows.
+  GivenTour? _variant;
   bool _backwards = false;
 
   /// Begins the given tour where it comes closest to the user.
@@ -335,9 +339,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
             ? tour.distanceFrom(here) < 2000
             : tour.length > (tour.sport == Sport.hiking ? 30000 : 100000));
     // Its details may be known from the last time. Then it needs no network.
-    final saved = _services.library.routes
-        .where((r) => r.id == tour.fileId && r.sections.isNotEmpty)
-        .firstOrNull;
+    final saved = _services.library.detailsOf(tour);
     if (saved != null && !_enterNearby) return _openRoute(saved);
     // First, or the change of the sport would look up the tour before.
     _given = tour;
@@ -352,10 +354,10 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
     if (here case final here? when _enterNearby) tour = tour.enteredAt(here);
     // The whole tour from a file stays in the library, a part of it or the
     // other direction only when the user saves it.
-    final isWhole = identical(tour, given);
-    final plain = plainRoute(tour, id: isWhole ? given.fileId : null);
+    final plain = plainRoute(tour, id: tour.fileId);
     setState(() {
       _given = given;
+      _variant = tour;
       _sport = given.sport;
       _details = null;
       _problem = null;
@@ -364,17 +366,14 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
       _setRoute(plain);
     });
     _show(plain);
-    final (:route, :known, :problem) = await _services.routing.follow(
+    final found = await _services.routing.follow(
       tour,
       id: plain.id,
+      wanted: () => mounted && request == _request,
     );
-    final library = _services.library;
-    if (route.isFromFile &&
-        route.sections.isNotEmpty &&
-        problem == null &&
-        library.routes.any((r) => r.id == route.id)) {
-      unawaited(library.saveRoute(route));
-    }
+    if (found == null) return;
+    final (:route, :known, :problem) = found;
+    if (problem == null) unawaited(_services.library.keepDetails(route));
     if (!mounted || request != _request) return;
     setState(() {
       _loading = false;
@@ -486,7 +485,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
     _picking = null;
     if (route.given) {
       setState(() {
-        _given = GivenTour.of(route);
+        _given = _variant = GivenTour.of(route);
         _sport = route.sport;
         _backwards = _enterNearby = false;
         _details = null;
@@ -687,16 +686,16 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (given.facts != null)
-                IconButton(
-                  tooltip: tr('Infos und Bilder', 'Info and pictures'),
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => TourInfoScreen(tour: given),
-                    ),
+              IconButton(
+                tooltip: tr('Mehr zur Tour', 'More about the tour'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        TourPreviewScreen(tour: _variant!, route: _route),
                   ),
-                  icon: const Icon(Icons.photo_library_outlined),
                 ),
+                icon: const Icon(Icons.info_outline),
+              ),
               IconButton(
                 tooltip: tr('Tour schließen', 'Close tour'),
                 onPressed: _closeGiven,
@@ -745,51 +744,18 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
     final route = _route!;
     final details = _details;
     final theme = Theme.of(context);
-    final unknown = details == null ? 0.0 : route.distance - details.known;
     final notes = [
       if (_loading)
         tr(
           'Abbiegehinweise und Untergrund werden geladen …',
           'Loading turns and ground …',
         ),
-      if (route.grade == 3)
-        tr(
-          'Mit Stellen der Schwierigkeit T3: anspruchsvolles Bergwandern, '
-              'Trittsicherheit nötig.',
-          'With parts of difficulty T3: demanding mountain hiking, you '
-              'need to be sure-footed.',
-        ),
-      if (route.grade > 3)
-        tr(
-          'Mit Stellen der Schwierigkeit T${route.grade}: Alpinwandern, nur mit '
-              'Erfahrung im Hochgebirge.',
-          'With parts of difficulty T${route.grade}: alpine hiking, only '
-              'with experience in high mountains.',
-        ),
-      if (given.gaps.isNotEmpty)
-        tr(
-          'Der Weg hat Lücken. Dort ist die Linie gerade.',
-          'The route has gaps. There the line is straight.',
-        ),
-      if (given.missing > 1000)
-        tr(
-          '${formatDistance(given.missing)} des Wegs hängen nicht mit dem Rest '
-              'zusammen und fehlen hier.',
-          '${formatDistance(given.missing)} of the route are not '
-              'connected to the rest and are missing here.',
-        ),
-      if (unknown > 500)
-        tr(
-          '${details!.known == 0 ? 'Es ist nur die Linie bekannt' : 'Für ${formatDistance(unknown)} ist nur die Linie bekannt'}: '
-              'Hinweise kommen ${details.known == 0 ? '' : 'dort '}aus den Kurven'
-              '${given.sport == Sport.hiking ? ', und die Schwierigkeit ist unbekannt' : ''}.'
-              '${details.problem == null ? '' : ' ${details.problem}'}',
-          '${details.known == 0 ? 'Only the line is known' : 'For ${formatDistance(unknown)} only the line is known'}: '
-              'directions ${details.known == 0 ? '' : 'there '}come from the '
-              'bends'
-              '${given.sport == Sport.hiking ? ', and the difficulty is unknown' : ''}.'
-              '${details.problem == null ? '' : ' ${details.problem}'}',
-        ),
+      ...notesOn(
+        given,
+        route,
+        known: details?.known,
+        problem: details?.problem,
+      ),
     ];
     if (notes.isEmpty) return const SizedBox.shrink();
     return Padding(

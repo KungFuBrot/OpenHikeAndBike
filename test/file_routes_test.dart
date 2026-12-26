@@ -18,6 +18,7 @@ import 'package:openfitbike/services.dart';
 import 'package:openfitbike/services/phone_system.dart';
 import 'package:openfitbike/services/routing.dart';
 import 'package:openfitbike/services/tour_finder.dart';
+import 'package:openfitbike/ui/ride_map.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -97,8 +98,10 @@ void main() {
     expect(saved.loose, isTrue);
     expect(saved.fileId, tour.fileId);
     expect(saved.points, tour.points);
-    // The way back is no other file.
-    expect(saved.reversed.fileId, tour.fileId);
+    // Its line stays the file's with another sport. The way back would
+    // replace it in the library, so that is a route of its own.
+    expect(saved.withSport(Sport.hiking).fileId, tour.fileId);
+    expect(saved.reversed.fileId, isNull);
     await store.close();
   });
 
@@ -260,8 +263,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Tour 3'), findsOneWidget);
 
-    // Chosen again, it brings its sport along and counts as saved.
+    // The map comes first, with what the file knows below it.
     await tester.tap(find.text('Bergweg'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RideMap), findsOneWidget);
+    expect(find.text('1,6 km'), findsOneWidget);
+    expect(find.text('50 m'), findsOneWidget);
+    expect(find.text('Höhenprofil'), findsOneWidget);
+    // Nothing about a file goes to Wikipedia.
+    expect(find.text('Infos und Bilder', skipOffstage: false), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // Chosen again, it brings its sport along and counts as saved.
+    await tester.tap(find.text('Tour planen'));
     await tester.pumpAndSettle();
     expect(find.text('Navigation starten'), findsOneWidget);
     expect(find.text('Bergweg'), findsOneWidget);
