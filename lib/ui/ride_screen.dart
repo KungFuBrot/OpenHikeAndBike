@@ -67,6 +67,8 @@ class _RideScreenState extends State<RideScreen> with OpensHere {
       _wasActive = _recorder.active;
       if (_wasActive) _follow = true;
     }
+    // The way on the smart trainer is a virtual one.
+    if (_recorder.indoor) return;
     final point = _recorder.lastPoint;
     final before = here;
     if (point == null || !isMovement(before, point.position, point.accuracy)) {
@@ -126,9 +128,9 @@ class _RideScreenState extends State<RideScreen> with OpensHere {
         controller: _map,
         ready: mapReady(context),
         sport: _recorder.tour?.sport ?? _services.settings.sport,
-        track: _recorder.line,
-        trackEnd: _recorder.lineEnd,
-        trackBreaks: _recorder.breaks,
+        track: _recorder.indoor ? const [] : _recorder.line,
+        trackEnd: _recorder.indoor ? const [] : _recorder.lineEnd,
+        trackBreaks: _recorder.indoor ? const {} : _recorder.breaks,
         route: _services.navigation.route?.points ?? const [],
         position: here,
         onReady: () => _center(_map.move),

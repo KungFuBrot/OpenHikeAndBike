@@ -15,6 +15,7 @@ import '../services/health_source.dart';
 import '../services/heart_rate_sensor.dart';
 import '../services/location_source.dart';
 import '../services/step_source.dart';
+import '../services/trainer.dart';
 
 /// Simulated sensors for trying the app in a browser or without a band.
 /// Nothing in here is real health data.
@@ -430,4 +431,69 @@ Future<TourStore> demoStore() async {
     ),
   );
   return store;
+}
+
+/// Somebody who pedals a little harder uphill.
+class DemoTrainer extends Trainer {
+  double _gradient = 0;
+  int? _target;
+
+  @override
+  TrainerState state = TrainerState.off;
+  @override
+  String? name;
+  @override
+  String? get problem => null;
+  @override
+  int get attempt => 0;
+
+  @override
+  int get watts {
+    if (state != TrainerState.connected) return 0;
+    final t = DateTime.now().millisecondsSinceEpoch / 1000;
+    final usual = _target ?? 170 + 14 * _gradient;
+    return (usual + 6 * sin(t / 3) + 3 * sin(t * 1.3)).round();
+  }
+
+  @override
+  double? get cadence => state == TrainerState.connected
+      ? 84 + 4 * sin(DateTime.now().millisecondsSinceEpoch / 7000)
+      : null;
+
+  @override
+  Stream<List<FoundSensor>> search() async* {
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    yield [const FoundSensor('demo', 'Van Rysel D100 (Demo)')];
+  }
+
+  void _set(TrainerState value) {
+    state = value;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> connect(FoundSensor trainer) async {
+    name = trainer.name;
+    _set(TrainerState.connecting);
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    _set(TrainerState.connected);
+  }
+
+  @override
+  Future<void> reconnect() async {}
+
+  @override
+  void climb(double gradient) {
+    _gradient = gradient;
+    _target = null;
+  }
+
+  @override
+  void hold(int watts) => _target = watts;
+
+  @override
+  Future<void> release() async {
+    name = null;
+    _set(TrainerState.off);
+  }
 }

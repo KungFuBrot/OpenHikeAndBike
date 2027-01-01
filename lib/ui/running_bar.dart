@@ -58,6 +58,8 @@ class _RunningBarState extends State<RunningBar> {
                 recorder.paused ? Icons.pause : Icons.fiber_manual_record,
                 recorder.paused
                     ? 'Pause'
+                    : recorder.indoor
+                    ? tr('Indoor-Fahrt läuft', 'Indoor ride')
                     : tr('Aufzeichnung läuft', 'Recording'),
                 '${formatDuration(recorder.elapsed)}  ·  '
                     '${formatDistance(recorder.stats.distance)}',

@@ -211,6 +211,7 @@ class TrackPoint {
     this.speed,
     this.accuracy,
     this.heading,
+    this.power,
   });
 
   final DateTime time;
@@ -228,6 +229,9 @@ class TrackPoint {
 
   /// Direction of travel in degrees. Only used live, not stored.
   final double? heading;
+
+  /// Watts on the pedals, measured by a smart trainer.
+  final double? power;
 
   LatLng get position => LatLng(lat, lon);
 }
@@ -254,6 +258,8 @@ class Tour {
     this.pauses = const [],
     this.note = '',
     this.favorite = false,
+    this.indoor = false,
+    this.power,
   });
 
   final String id;
@@ -270,6 +276,12 @@ class Tour {
   /// What the user wrote about it.
   final String note;
   final bool favorite;
+
+  /// Ridden on a smart trainer, so the way is a virtual one.
+  final bool indoor;
+
+  /// Mean of the measured watts while moving. Null without a smart trainer.
+  final double? power;
 
   /// Metres.
   final double distance;
@@ -297,7 +309,8 @@ class Tour {
   /// or older until the app has added it.
   final List<LatLng>? outline;
 
-  /// The bike of a bike tour, for the power estimate. Null on a hike.
+  /// The bike of a bike tour, for the power estimate. Null on a hike and
+  /// indoors.
   final BikeKind? bike;
 
   /// From start to end without the pauses.
@@ -336,6 +349,8 @@ class Tour {
     pauses: pauses ?? this.pauses,
     note: note ?? this.note,
     favorite: favorite ?? this.favorite,
+    indoor: indoor,
+    power: power,
   );
 
   /// Ends the tour. When it is still paused, the last pause was its end.

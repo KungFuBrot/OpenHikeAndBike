@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:openfitbike/controllers/background_controller.dart';
 import 'package:openfitbike/controllers/health_check.dart';
+import 'package:openfitbike/controllers/indoor_ride.dart';
 import 'package:openfitbike/controllers/live_controller.dart';
 import 'package:openfitbike/controllers/navigation_controller.dart';
 import 'package:openfitbike/controllers/recorder.dart';
@@ -12,6 +13,7 @@ import 'package:openfitbike/controllers/tour_library.dart';
 import 'package:openfitbike/controllers/user_settings.dart';
 import 'package:openfitbike/data/memory_store.dart';
 import 'package:openfitbike/logic/geo.dart';
+import 'package:openfitbike/logic/indoor_route.dart';
 import 'package:openfitbike/models.dart';
 import 'package:openfitbike/services/health_source.dart';
 import 'package:openfitbike/services/heart_rate_sensor.dart';
@@ -20,6 +22,7 @@ import 'package:openfitbike/services/routing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers.dart';
+import 'indoor_test.dart' show FakeTrainer;
 
 class FakePhone extends NoSystem {
   final calls = <String>[];
@@ -111,6 +114,27 @@ void main() {
       phone.calls.clear();
       await settings.update((s) => s.backgroundPulse = false);
       expect(phone.calls, ['alive false', 'pulse null']);
+    });
+
+    test('an indoor ride shows itself until it ends', () async {
+      final trainer = FakeTrainer();
+      final ride = IndoorRide(trainer, recorder);
+      background.dispose();
+      background = BackgroundController(
+        phone,
+        sensor,
+        recorder,
+        NavigationController(FakeLocation(), RoutingService()),
+        settings,
+        ride,
+      )..start();
+      await ride.start(IndoorLoop.canal.route, threshold: 200);
+      await pumpEventQueue();
+      expect(phone.calls, ['alive true', 'pulse Indoor-Fahrt läuft']);
+      await recorder.discard();
+      await ride.stop();
+      expect(phone.calls.last, 'pulse null');
+      expect(phone.calls, contains('alive false'));
     });
 
     test('the notification tells when nobody wears the sensor', () async {

@@ -19,7 +19,7 @@ class SqliteStore implements TourStore {
     final db = await f.openDatabase(
       path ?? p.join(await f.getDatabasesPath(), 'openfitbike.db'),
       options: OpenDatabaseOptions(
-        version: 6,
+        version: 7,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           await db.execute('''
@@ -41,7 +41,9 @@ class SqliteStore implements TourStore {
               bike TEXT,
               pauses TEXT,
               note TEXT,
-              favorite INTEGER)''');
+              favorite INTEGER,
+              indoor INTEGER,
+              power REAL)''');
           await db.execute('''
             CREATE TABLE track_points(
               tour_id TEXT NOT NULL REFERENCES tours(id) ON DELETE CASCADE,
@@ -50,7 +52,8 @@ class SqliteStore implements TourStore {
               lon REAL NOT NULL,
               elevation REAL,
               speed REAL,
-              accuracy REAL)''');
+              accuracy REAL,
+              power REAL)''');
           await db.execute(
             'CREATE INDEX track_points_tour ON track_points(tour_id, time_ms)',
           );
@@ -88,6 +91,11 @@ class SqliteStore implements TourStore {
             await db.execute('ALTER TABLE tours ADD COLUMN pauses TEXT');
             await db.execute('ALTER TABLE tours ADD COLUMN note TEXT');
             await db.execute('ALTER TABLE tours ADD COLUMN favorite INTEGER');
+          }
+          if (from < 7) {
+            await db.execute('ALTER TABLE tours ADD COLUMN indoor INTEGER');
+            await db.execute('ALTER TABLE tours ADD COLUMN power REAL');
+            await db.execute('ALTER TABLE track_points ADD COLUMN power REAL');
           }
         },
       ),
@@ -129,6 +137,7 @@ class SqliteStore implements TourStore {
           elevation: r['elevation'] as double?,
           speed: r['speed'] as double?,
           accuracy: r['accuracy'] as double?,
+          power: r['power'] as double?,
         ),
       ),
       await _all('health_samples', id, (r) {
@@ -189,6 +198,8 @@ class SqliteStore implements TourStore {
       'bike': t.bike?.name,
       'note': t.note,
       'favorite': t.favorite ? 1 : 0,
+      'indoor': t.indoor ? 1 : 0,
+      'power': t.power,
       'pauses': t.pauses.isEmpty
           ? null
           : jsonEncode([
@@ -243,6 +254,7 @@ class SqliteStore implements TourStore {
         'elevation': t.elevation,
         'speed': t.speed,
         'accuracy': t.accuracy,
+        'power': t.power,
       });
     }
     for (final s in health) {
@@ -327,6 +339,8 @@ class SqliteStore implements TourStore {
     bike: BikeKind.values.asNameMap()[r['bike']],
     note: r['note'] as String? ?? '',
     favorite: r['favorite'] == 1,
+    indoor: r['indoor'] == 1,
+    power: r['power'] as double?,
     pauses: [
       for (final p in jsonDecode(r['pauses'] as String? ?? '[]') as List)
         Pause(_time(p[0])!, _time(p[1])),

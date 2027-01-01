@@ -7,6 +7,9 @@ import 'package:universal_ble/universal_ble.dart';
 
 import '../language.dart';
 import '../models.dart';
+import 'bluetooth.dart';
+
+export 'bluetooth.dart' show FoundSensor, SensorException;
 
 enum SensorState {
   off,
@@ -24,12 +27,6 @@ enum SensorState {
 
   /// Linked, but not measuring anybody.
   bool get isIdle => this == notWorn || this == noPulse;
-}
-
-class FoundSensor {
-  const FoundSensor(this.id, this.name);
-  final String id;
-  final String name;
 }
 
 /// A live heart rate sensor.
@@ -56,11 +53,6 @@ abstract class HeartRateSensor {
   Stream<List<FoundSensor>> search();
   Future<void> choose(FoundSensor sensor);
   Future<void> forget();
-}
-
-class SensorException implements Exception {
-  const SensorException(this.message);
-  final String message;
 }
 
 /// Reads the heart rate out of a Heart Rate Measurement packet. Returns null
@@ -177,7 +169,7 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
     out = StreamController(
       onListen: () async {
         try {
-          await _prepare();
+          await Bluetooth.prepare();
           if (cancelled) return;
           // End the connection loop, because it scans too.
           if (_state != SensorState.connected) _generation++;
@@ -208,98 +200,13 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
     return out.stream;
   }
 
-  Future<void> _prepare() async {
-    try {
-      await UniversalBle.requestPermissions();
-    } catch (_) {
-      throw SensorException(
-        tr(
-          'Ohne die Berechtigung „Geräte in der Nähe“ findet die App keinen Sensor.',
-          'Without the “Nearby devices” permission the app cannot find a sensor.',
-        ),
+  Stream<FoundSensor> _scan(Duration time, {bool inBackground = false}) =>
+      Bluetooth.scan(
+        ScanFilter(withServices: [_service]),
+        time,
+        unnamed: tr('Pulssensor', 'Heart rate sensor'),
+        inBackground: inBackground,
       );
-    }
-    final availability = await UniversalBle.getBluetoothAvailabilityState();
-    if (availability == AvailabilityState.unsupported) {
-      throw SensorException(
-        tr(
-          'Dieses Gerät hat kein Bluetooth LE.',
-          'This device has no Bluetooth LE.',
-        ),
-      );
-    }
-    if (availability == AvailabilityState.poweredOff) {
-      throw SensorException(
-        tr('Bluetooth ist ausgeschaltet.', 'Bluetooth is switched off.'),
-      );
-    }
-  }
-
-  /// Ends the running scan. Only one can run at a time.
-  Future<void> Function()? _endScan;
-
-  Stream<FoundSensor> _scan(Duration time) {
-    StreamSubscription<BleDevice>? listener;
-    Timer? timer;
-    var ended = false;
-    late final StreamController<FoundSensor> out;
-
-    Future<void> stop() async {
-      try {
-        await UniversalBle.stopScan();
-      } catch (_) {
-        // No scan was running.
-      }
-    }
-
-    Future<void> end() async {
-      if (ended) return;
-      ended = true;
-      timer?.cancel();
-      await listener?.cancel();
-      await stop();
-      unawaited(out.close());
-    }
-
-    out = StreamController(
-      onListen: () async {
-        await _endScan?.call();
-        if (ended) return;
-        _endScan = end;
-        listener = UniversalBle.scanStream.listen((device) {
-          final name = device.name?.trim() ?? '';
-          if (ended) return;
-          out.add(
-            FoundSensor(
-              device.deviceId,
-              name.isEmpty ? tr('Pulssensor', 'Heart rate sensor') : name,
-            ),
-          );
-        });
-        timer = Timer(time, end);
-        try {
-          await UniversalBle.startScan(
-            scanFilter: ScanFilter(withServices: [_service]),
-          );
-          // Cancelled while the scan was starting.
-          if (ended) await stop();
-        } catch (_) {
-          if (ended) return;
-          out.addError(
-            SensorException(
-              tr(
-                'Die Bluetooth-Suche ist fehlgeschlagen.',
-                'The Bluetooth search failed.',
-              ),
-            ),
-          );
-          await end();
-        }
-      },
-      onCancel: end,
-    );
-    return out.stream;
-  }
 
   @override
   Future<void> choose(FoundSensor sensor) async {
@@ -357,7 +264,7 @@ class BluetoothHeartRateSensor implements HeartRateSensor {
           // the same name again.
           _set(SensorState.searching);
           FoundSensor? again;
-          await for (final found in _scan(_scanTime)) {
+          await for (final found in _scan(_scanTime, inBackground: true)) {
             if (!current()) return;
             if (found.id == sensor.id || found.name == sensor.name) {
               again = found;

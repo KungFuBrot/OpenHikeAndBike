@@ -178,6 +178,20 @@ class SettingsScreen extends StatelessWidget {
       onChanged: (v) =>
           settings.update((s) => s.measuredMaxHeartRate = v?.round()),
     ),
+    _NumberField(
+      label: tr('Schwellenleistung', 'Threshold power'),
+      unit: 'W',
+      helper: tr(
+        'Was du etwa eine Stunde treten kannst. Färbt die Zonen auf dem '
+            'Rollentrainer. Leer: ${UserSettings.usualThreshold} W',
+        'What you can hold for about an hour. Colours the zones on the smart '
+            'trainer. Empty: ${UserSettings.usualThreshold} W',
+      ),
+      value: settings.thresholdPower,
+      low: 60,
+      high: 500,
+      onChanged: (v) => settings.update((s) => s.thresholdPower = v?.round()),
+    ),
     const SizedBox(height: 4),
     DropdownMenu<Sex>(
       key: ValueKey(settings.sex),

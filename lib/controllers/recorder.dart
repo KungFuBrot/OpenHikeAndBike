@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../data/tour_store.dart';
+import '../language.dart';
 import '../logic/chart_data.dart';
 import '../logic/geo.dart';
 import '../logic/stats.dart';
@@ -78,7 +79,14 @@ class Recorder extends ChangeNotifier {
   var _unsavedHealth = <HealthSample>[];
   Future<void> _saving = Future.value();
 
+  /// Where the positions come from: GPS, or the virtual way of an indoor ride.
+  late Stream<TrackPoint> _source = _location.positions;
+
+  /// False for a ride that only tries out how it is. Nothing of it is saved.
+  bool _isKept = true;
+
   Tour? get tour => _tour;
+  bool get indoor => _tour?.indoor ?? false;
   bool get active => _tour != null;
   bool get busy => _busy;
 
@@ -123,39 +131,77 @@ class Recorder extends ChangeNotifier {
       final problem = await _location.prepare();
       if (problem != null) return problem;
       await _location.requestNotifications();
-      final tour = Tour(
-        id: newId(),
-        name: name ?? sport.tourLabel,
-        sport: sport,
-        start: DateTime.now(),
-        bike: sport == Sport.cycling ? bike : null,
+      _source = _location.positions;
+      _isKept = true;
+      await _begin(
+        Tour(
+          id: newId(),
+          name: name ?? sport.tourLabel,
+          sport: sport,
+          start: DateTime.now(),
+          bike: sport == Sport.cycling ? bike : null,
+        ),
       );
-      await _store.saveTour(tour);
-      stats = TrackStats(sport);
-      track.clear();
-      line = const [];
-      lineEnd = const [];
-      breaks = const {};
-      profile = const [];
-      _tourChanged = false;
-      _heartMillis.clear();
-      _lastHeart = null;
-      lastPoint = null;
-      _tour = tour;
-      steps = null;
-      _lastCount = null;
-      _stepTimes.clear();
-      _unsavedSteps = 0;
-      _unsavedSince = tour.start;
-      if (sport == Sport.hiking && await _stepSource.prepare()) {
-        steps = 0;
-      }
-      _listen();
       return null;
     } finally {
       _busy = false;
       notifyListeners();
     }
+  }
+
+  /// Starts a ride on the smart trainer, which needs no GPS. Its [positions]
+  /// are virtual. Unless it [isKept], it can only be discarded.
+  Future<String?> startIndoor(
+    String name,
+    Stream<TrackPoint> positions, {
+    bool isKept = true,
+  }) async {
+    if (active || _busy) {
+      return tr('Es läuft schon eine Tour.', 'A tour is already running.');
+    }
+    _busy = true;
+    try {
+      _source = positions;
+      _isKept = isKept;
+      await _begin(
+        Tour(
+          id: newId(),
+          name: name,
+          sport: Sport.cycling,
+          start: DateTime.now(),
+          indoor: true,
+        ),
+      );
+      return null;
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _begin(Tour tour) async {
+    final sport = tour.sport;
+    if (_isKept) await _store.saveTour(tour);
+    stats = TrackStats(sport);
+    track.clear();
+    line = const [];
+    lineEnd = const [];
+    breaks = const {};
+    profile = const [];
+    _tourChanged = false;
+    _heartMillis.clear();
+    _lastHeart = null;
+    lastPoint = null;
+    _tour = tour;
+    steps = null;
+    _lastCount = null;
+    _stepTimes.clear();
+    _unsavedSteps = 0;
+    _unsavedSince = tour.start;
+    if (sport == Sport.hiking && await _stepSource.prepare()) {
+      steps = 0;
+    }
+    _listen();
   }
 
   /// Nothing counts until [resume].
@@ -255,6 +301,8 @@ class Recorder extends ChangeNotifier {
       maxSpeed: stats.maxSpeed,
       bike: tour.bike,
       pauses: tour.pauses,
+      indoor: tour.indoor,
+      power: stats.power,
       heartSeconds: {
         for (final e in _heartMillis.entries) e.key: (e.value / 1000).round(),
       },
@@ -316,6 +364,11 @@ class Recorder extends ChangeNotifier {
   Future<void> _save() => _saving = _saving.then((_) async {
     final tour = _tour;
     if (tour == null) return;
+    if (!_isKept) {
+      _unsavedTrack.clear();
+      _unsavedHealth.clear();
+      return;
+    }
     if (_tourChanged) {
       _tourChanged = false;
       try {
@@ -341,7 +394,7 @@ class Recorder extends ChangeNotifier {
   });
 
   void _listen() {
-    _positions = _location.positions.listen(_onPosition);
+    _positions = _source.listen(_onPosition);
     _heartRate = _sensor.samples.listen(_onHeartRate);
     if (steps != null) _stepListener = _stepSource.steps.listen(_onSteps);
     _saveTimer = Timer.periodic(_saveEvery, (_) => _save());

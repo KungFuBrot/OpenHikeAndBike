@@ -6,6 +6,7 @@ import '../language.dart';
 import '../models.dart';
 import '../services/heart_rate_sensor.dart';
 import '../services/phone_system.dart';
+import 'indoor_ride.dart';
 import 'navigation_controller.dart';
 import 'recorder.dart';
 import 'user_settings.dart';
@@ -18,14 +19,16 @@ class BackgroundController extends ChangeNotifier {
     this._sensor,
     this._recorder,
     this._navigation,
-    this._settings,
-  );
+    this._settings, [
+    this._indoor,
+  ]);
 
   final PhoneSystem _phone;
   final HeartRateSensor _sensor;
   final Recorder _recorder;
   final NavigationController _navigation;
   final UserSettings _settings;
+  final IndoorRide? _indoor;
 
   /// The heart rate comes every second. Nobody needs it that often in a
   /// notification.
@@ -52,6 +55,7 @@ class BackgroundController extends ChangeNotifier {
     });
     _recorder.addListener(_update);
     _navigation.addListener(_update);
+    _indoor?.addListener(_update);
     _settings.addListener(_update);
     unawaited(_checkBattery());
     _update();
@@ -83,11 +87,23 @@ class BackgroundController extends ChangeNotifier {
       _alive = alive;
       unawaited(_try(() => _phone.keepAlive(alive)));
     }
-    if (!pulse) {
+    // A trainer is a Bluetooth device too, so the same notification serves it.
+    final riding = switch (_indoor) {
+      final indoor? => indoor.active && !indoor.isTrial,
+      null => false,
+    };
+    if (!pulse && !riding) {
       if (_text != null) _show(null);
       return;
     }
     if (_text == null && !_visible) return;
+    if (riding) {
+      final text = tr('Indoor-Fahrt läuft', 'Indoor ride running');
+      _textState = null;
+      _textTime = DateTime.now();
+      if (text != _text) _show(text);
+      return;
+    }
     final now = DateTime.now();
     final due =
         _text == null ||
@@ -134,6 +150,7 @@ class BackgroundController extends ChangeNotifier {
     _samples?.cancel();
     _recorder.removeListener(_update);
     _navigation.removeListener(_update);
+    _indoor?.removeListener(_update);
     _settings.removeListener(_update);
     super.dispose();
   }

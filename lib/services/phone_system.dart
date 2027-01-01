@@ -12,7 +12,7 @@ abstract class PhoneSystem {
   /// While [alive], swiping the app away does not end it.
   Future<void> keepAlive(bool alive);
 
-  /// Shows [text] about the heart rate in a notification, which lets the app
+  /// Shows [text] about the heart rate or an indoor ride in a notification, which lets the app
   /// receive it with the screen off. Null takes the notification away.
   Future<void> showPulse(String? text);
 
@@ -44,12 +44,12 @@ class AndroidSystem implements PhoneSystem {
         _ => {
           'title': text,
           'text': tr(
-            'OpenHikeAndBike empfängt den Live-Puls.',
-            'OpenHikeAndBike receives the live heart rate.',
+            'OpenHikeAndBike empfängt Daten über Bluetooth.',
+            'OpenHikeAndBike receives data over Bluetooth.',
           ),
           'channel': tr(
-            'Live-Puls im Hintergrund',
-            'Live heart rate in the background',
+            'Bluetooth im Hintergrund',
+            'Bluetooth in the background',
           ),
         },
       });

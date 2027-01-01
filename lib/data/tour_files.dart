@@ -78,6 +78,7 @@ abstract final class TourFiles {
           'end': data.tour.end?.toUtc().toIso8601String(),
           'note': data.tour.note,
           'favorite': data.tour.favorite,
+          if (data.tour.indoor) 'indoor': true,
           'pauses': [
             for (final p in data.tour.pauses)
               if (p.to case final to?)
@@ -90,6 +91,7 @@ abstract final class TourFiles {
             'elevation',
             'speed',
             'accuracy',
+            'power',
           ],
           'track': [
             for (final p in data.track)
@@ -100,6 +102,7 @@ abstract final class TourFiles {
                 p.elevation,
                 p.speed,
                 p.accuracy,
+                p.power,
               ],
           ],
           'healthColumns': ['kind', 'timeMs', 'endMs', 'value', 'source'],
@@ -156,7 +159,12 @@ abstract final class TourFiles {
               if (data.tour.note.isNotEmpty) {
                 xml.element('desc', nest: data.tour.note);
               }
-              xml.element('type', nest: data.tour.sport.name);
+              xml.element(
+                'type',
+                nest: data.tour.indoor
+                    ? 'indoor_cycling'
+                    : data.tour.sport.name,
+              );
               // The gap between two segments is a pause.
               for (final stretch in data.tour.pauses.split(
                 data.track,
@@ -188,14 +196,21 @@ abstract final class TourFiles {
                             'time',
                             nest: p.time.toUtc().toIso8601String(),
                           );
-                          if (hr != null) {
+                          final power = p.power?.round();
+                          if (hr != null || power != null) {
                             xml.element(
                               'extensions',
-                              nest: () => xml.element(
-                                'gpxtpx:TrackPointExtension',
-                                nest: () =>
-                                    xml.element('gpxtpx:hr', nest: '$hr'),
-                              ),
+                              nest: () {
+                                if (power != null) {
+                                  xml.element('power', nest: '$power');
+                                }
+                                if (hr == null) return;
+                                xml.element(
+                                  'gpxtpx:TrackPointExtension',
+                                  nest: () =>
+                                      xml.element('gpxtpx:hr', nest: '$hr'),
+                                );
+                              },
                             );
                           }
                         },
@@ -271,7 +286,7 @@ abstract final class TourFiles {
       final result = <TourData>[];
       for (final t in json['tours'] as List) {
         final track = [
-          for (final p in t['track'] as List)
+          for (final p in (t['track'] as List).cast<List>())
             TrackPoint(
               time: ms(p[0]),
               lat: number(p[1])!,
@@ -279,6 +294,8 @@ abstract final class TourFiles {
               elevation: number(p[3]),
               speed: number(p[4]),
               accuracy: number(p[5]),
+              // Files of version 1.13 or older have none.
+              power: number(p.elementAtOrNull(6)),
             ),
         ];
         final health = [
@@ -306,6 +323,7 @@ abstract final class TourFiles {
           // Files of version 1.8 or older have none of these.
           note: t['note'] as String? ?? '',
           favorite: t['favorite'] as bool? ?? false,
+          indoor: t['indoor'] as bool? ?? false,
           pauses: [
             for (final p in t['pauses'] as List? ?? const [])
               Pause(ms(p[0]), ms(p[1])),
@@ -481,6 +499,9 @@ abstract final class TourFiles {
             lat: lat,
             lon: lon,
             elevation: double.tryParse(child(p, 'ele') ?? ''),
+            power: double.tryParse(
+              all(p, 'power').firstOrNull?.innerText ?? '',
+            ),
           ),
         );
         final hr = double.tryParse(all(p, 'hr').firstOrNull?.innerText ?? '');
@@ -510,6 +531,7 @@ abstract final class TourFiles {
         sport: type.contains('hik') || type.contains('walk')
             ? Sport.hiking
             : Sport.cycling,
+        indoor: type.contains('indoor') || type.contains('virtual'),
         start: track.first.time,
         end: track.last.time,
         pauses: pauses,

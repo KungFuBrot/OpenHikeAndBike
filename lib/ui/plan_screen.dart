@@ -7,6 +7,7 @@ import '../controllers/user_settings.dart';
 import '../language.dart';
 import '../logic/geo.dart';
 import '../logic/given_tour.dart';
+import '../logic/indoor_route.dart';
 import '../logic/route_tracker.dart';
 import '../models.dart';
 import '../services.dart';
@@ -14,6 +15,7 @@ import '../services/routing.dart';
 import 'chart.dart';
 import 'focus_screen.dart';
 import 'format.dart';
+import 'indoor_loops.dart';
 import 'opens_here.dart';
 import 'place_search.dart';
 import 'ride_map.dart';
@@ -23,9 +25,11 @@ import 'stat_grid.dart';
 import 'tour_finder_screen.dart';
 import 'tour_notes.dart';
 import 'tour_preview_screen.dart';
+import 'trainer_sheet.dart';
 import 'way_bar.dart';
 
-/// Plans a bike route from start to destination.
+/// Plans a bike route from start to destination, or a ride on the smart
+/// trainer.
 class PlanScreen extends StatefulWidget {
   const PlanScreen({super.key});
 
@@ -56,6 +60,14 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
   late Sport _sport = _services.settings.sport;
   late BikeKind _bike = _services.settings.bike;
   bool _record = true;
+  late bool _indoorWanted = _services.settings.indoor;
+
+  /// Indoors the user rides a loop of VeloRoom or a route planned here.
+  bool _ownRoute = false;
+  IndoorLoop _loop = IndoorLoop.hills;
+
+  /// Nobody hikes on a smart trainer.
+  bool get _isIndoor => _indoorWanted && _sport == Sport.cycling;
   PlannedRoute? _route;
   RouteColors _colors = RouteColors.ways;
   List<RoutePart> _parts = const [];
@@ -98,7 +110,14 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
 
   /// Sport and bike are the same here and for recording.
   void _onSport() {
-    final UserSettings(:sport, :bike) = _services.settings;
+    final UserSettings(:sport, :bike, :indoor) = _services.settings;
+    if (indoor != _indoorWanted) {
+      setState(() {
+        _indoorWanted = indoor;
+        // What is planned already is probably what the user wants to ride.
+        if (indoor && _route != null) _ownRoute = true;
+      });
+    }
     final otherBike = sport == Sport.cycling && bike != _bike;
     if (sport == _sport && !otherBike) return;
     setState(() {
@@ -330,10 +349,12 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
 
   Future<void> _take(GivenTour tour) async {
     _picking = null;
+    _ownRoute = true;
     _backwards = false;
     // A loop can begin anywhere. A long way is hardly ever done as a whole.
     final here = this.here;
     _enterNearby =
+        !_isIndoor &&
         here != null &&
         (tour.isLoop
             ? tour.distanceFrom(here) < 2000
@@ -457,7 +478,36 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
     _calculate();
   }
 
+  /// Connects the smart trainer and rides.
+  Future<void> _rideIndoor(IndoorRoute Function() route) async {
+    if (_services.recorder.active || _services.navigation.active) {
+      return showProblem(
+        context,
+        tr(
+          'Beende zuerst die laufende Tour oder Navigation.',
+          'End the running tour or navigation first.',
+        ),
+      );
+    }
+    final choice = await showTrainerSheet(context);
+    if (choice == null || !mounted) return;
+    final problem = await _services.startIndoor(
+      route(),
+      isTrial: choice == TrainerChoice.trial,
+    );
+    if (problem != null) unawaited(_services.indoor.trainer.release());
+    if (!mounted) return;
+    if (problem != null) return showProblem(context, problem);
+    await openFocus(context);
+  }
+
   Future<void> _navigate(PlannedRoute route) async {
+    if (_services.indoor.active) {
+      return showProblem(
+        context,
+        tr('Beende zuerst die Indoor-Fahrt.', 'End the indoor ride first.'),
+      );
+    }
     final problem = await _services.navigation.start(route);
     if (!mounted) return;
     if (problem != null) return showProblem(context, problem);
@@ -482,6 +532,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
 
   void _openRoute(PlannedRoute route) {
     _request++;
+    _ownRoute = true;
     _picking = null;
     if (route.given) {
       setState(() {
@@ -540,6 +591,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
+          if (_isIndoor && !_ownRoute) return _loops(context);
           final map = RideMap(
             key: _mapKey,
             controller: _map,
@@ -657,10 +709,71 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
     );
   }
 
-  Widget _form(BuildContext context) => switch (_given) {
-    final given? => _givenForm(context, given),
-    null => _stopsForm(context),
-  };
+  Widget _form(BuildContext context) => Column(
+    children: [
+      if (_sport == Sport.cycling) _placePicker(context),
+      switch (_given) {
+        final given? => _givenForm(context, given),
+        null => _stopsForm(context),
+      },
+    ],
+  );
+
+  /// Outdoors or on the smart trainer, and there which kind of route.
+  Widget _placePicker(BuildContext context) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    child: Row(
+      spacing: 8,
+      children: [
+        SegmentedButton<bool>(
+          showSelectedIcon: false,
+          style: const ButtonStyle(visualDensity: VisualDensity.compact),
+          segments: const [
+            ButtonSegment(value: false, label: Text('Outdoor')),
+            ButtonSegment(value: true, label: Text('Indoor')),
+          ],
+          selected: {_isIndoor},
+          onSelectionChanged: (v) => _services.settings.chooseIndoor(v.single),
+        ),
+        if (_isIndoor)
+          for (final (own, label) in [
+            (false, 'VeloRoom'),
+            (true, tr('Eigene Strecke', 'Own route')),
+          ])
+            ChoiceChip(
+              showCheckmark: false,
+              visualDensity: VisualDensity.compact,
+              label: Text(label),
+              selected: _ownRoute == own,
+              onSelected: (_) => setState(() => _ownRoute = own),
+            ),
+      ],
+    ),
+  );
+
+  Widget _loops(BuildContext context) => Column(
+    children: [
+      _placePicker(context),
+      Expanded(
+        child: IndoorLoops(
+          selected: _loop,
+          onChanged: (loop) => setState(() => _loop = loop),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        child: _indoorButton(() => _loop.route),
+      ),
+    ],
+  );
+
+  Widget _indoorButton(IndoorRoute Function() route) => FilledButton.icon(
+    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+    onPressed: () => _rideIndoor(route),
+    icon: const Icon(Icons.pedal_bike),
+    label: Text(tr('Indoor-Fahrt starten', 'Start indoor ride')),
+  );
 
   Widget _givenForm(BuildContext context, GivenTour given) {
     final start = _route?.points.first;
@@ -675,7 +788,7 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
           leading: Icon(given.isLoop ? Icons.loop : Icons.route),
           title: Text(given.name, maxLines: 2, overflow: TextOverflow.ellipsis),
           subtitle: Text(
-            away == null || away < 100
+            away == null || away < 100 || _isIndoor
                 ? tr('Fertige Tour', 'Ready-made tour')
                 : tr(
                     'Beginnt ${formatDistance(away)} entfernt. '
@@ -710,20 +823,21 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
           child: Row(
             spacing: 8,
             children: [
-              FilterChip(
-                tooltip: tr(
-                  'Beginnt dort, wo die Tour dir am nächsten kommt',
-                  'Starts where the tour comes closest to you',
+              if (!_isIndoor || _enterNearby)
+                FilterChip(
+                  tooltip: tr(
+                    'Beginnt dort, wo die Tour dir am nächsten kommt',
+                    'Starts where the tour comes closest to you',
+                  ),
+                  label: Text(tr('Einstieg in der Nähe', 'Join nearby')),
+                  selected: _enterNearby,
+                  onSelected: here == null
+                      ? null
+                      : (value) {
+                          _enterNearby = value;
+                          _follow(given);
+                        },
                 ),
-                label: Text(tr('Einstieg in der Nähe', 'Join nearby')),
-                selected: _enterNearby,
-                onSelected: here == null
-                    ? null
-                    : (value) {
-                        _enterNearby = value;
-                        _follow(given);
-                      },
-              ),
               FilterChip(
                 label: Text(tr('Andere Richtung', 'Other direction')),
                 selected: _backwards,
@@ -935,25 +1049,43 @@ class _PlanScreenState extends State<PlanScreen> with OpensHere {
         }),
       ),
       if (_given case final given?) _givenNotes(context, given),
-      CheckboxListTile(
-        dense: true,
-        contentPadding: EdgeInsets.zero,
-        controlAffinity: ListTileControlAffinity.leading,
-        title: Text(tr('Tour dabei aufzeichnen', 'Record the tour as well')),
-        value: _record,
-        onChanged: (value) => setState(() => _record = value!),
-      ),
+      if (_isIndoor)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: route.heights.nonNulls.length < 2
+              ? Text(
+                  tr(
+                    'Die Höhen dieser Strecke sind unbekannt. Auf der Rolle '
+                        'ist sie flach.',
+                    'The heights of this route are unknown. On the trainer it '
+                        'is flat.',
+                  ),
+                  style: Theme.of(context).textTheme.bodySmall,
+                )
+              : null,
+        )
+      else
+        CheckboxListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          title: Text(tr('Tour dabei aufzeichnen', 'Record the tour as well')),
+          value: _record,
+          onChanged: (value) => setState(() => _record = value!),
+        ),
       Row(
         children: [
           Expanded(
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(48),
-              ),
-              onPressed: () => _navigate(route),
-              icon: const Icon(Icons.navigation),
-              label: Text(tr('Navigation starten', 'Start navigation')),
-            ),
+            child: _isIndoor
+                ? _indoorButton(() => IndoorRoute.of(route))
+                : FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                    ),
+                    onPressed: () => _navigate(route),
+                    icon: const Icon(Icons.navigation),
+                    label: Text(tr('Navigation starten', 'Start navigation')),
+                  ),
           ),
           const SizedBox(width: 12),
           ListenableBuilder(

@@ -4,40 +4,34 @@ import 'dart:math';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../controllers/live_controller.dart';
 import '../language.dart';
-import '../logic/analysis.dart';
 import '../logic/effort.dart';
 import '../logic/geo.dart';
 import '../logic/route_profile.dart';
 import '../logic/stats.dart';
 import '../models.dart';
 import '../services.dart';
-import '../services/heart_rate_sensor.dart';
 import 'chart.dart';
 import 'cockpit.dart';
 import 'format.dart';
-import 'heart_colors.dart';
+import 'indoor_screen.dart';
 import 'motion.dart';
 import 'opens_here.dart';
 import 'ride_map.dart';
 import 'ride_screen.dart';
-import 'sensor_sheet.dart';
 import 'sport_picker.dart';
 import 'stat_grid.dart';
-import 'tour_screen.dart';
+import 'tour_controls.dart';
 import 'way_bar.dart';
 
-Future<void> openFocus(BuildContext context) =>
-    Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => const FocusScreen()));
-
-/// The heart rate for the way, null when it is not live.
-int? liveHeartRate(LiveController live) {
-  final heart = live.heartRate;
-  if (heart == null || live.sensorState.isIdle) return null;
-  final age = DateTime.now().difference(heart.time);
-  return age <= LiveController.live ? heart.value.round() : null;
+/// Opens the screen for what runs: the way outside, or the smart trainer.
+Future<void> openFocus(BuildContext context) {
+  final indoor = Services.of(context).indoor.active;
+  return Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => indoor ? const IndoorScreen() : const FocusScreen(),
+    ),
+  );
 }
 
 IconData turnIcon(TurnKind kind) => switch (kind) {
@@ -55,8 +49,6 @@ IconData turnIcon(TurnKind kind) => switch (kind) {
   TurnKind.arrive => Icons.flag,
 };
 
-enum _End { save, discard }
-
 /// The one screen for the way, while a tour is recorded, a route is followed,
 /// or both: map, turns, the most important numbers and the height profile.
 class FocusScreen extends StatefulWidget {
@@ -66,7 +58,7 @@ class FocusScreen extends StatefulWidget {
   State<FocusScreen> createState() => _FocusScreenState();
 }
 
-class _FocusScreenState extends State<FocusScreen> with OpensHere {
+class _FocusScreenState extends State<FocusScreen> with OpensHere, EndsTour {
   late final _services = Services.of(context);
   late final _navigation = _services.navigation;
   late final _recorder = _services.recorder;
@@ -89,9 +81,6 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
   /// The destination was reached while this screen was open.
   bool _celebrates = false;
   late bool _arrived;
-
-  /// The tour is being saved, and its page opens next.
-  bool _ending = false;
 
   /// Keeps the time going while no positions arrive.
   final _clock = ValueNotifier(0);
@@ -210,7 +199,8 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
     }
     final sure =
         _navigation.arrived ||
-        await _ask(
+        await ask(
+          context,
           tr('Navigation beenden?', 'End navigation?'),
           tr('Die Aufzeichnung läuft weiter.', 'The recording goes on.'),
           tr('Beenden', 'End'),
@@ -218,116 +208,16 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
     if (sure) await _navigation.stop();
   }
 
-  Future<bool> _ask(String title, String text, String yes) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(title),
-          content: Text(text),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(tr('Abbrechen', 'Cancel')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(yes),
-            ),
-          ],
-        ),
-      ) ??
-      false;
-
-  /// Ends the tour, and the navigation with it. Shows how it went.
-  Future<void> _end() async {
-    final choice = await showDialog<_End>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(tr('Aufzeichnung beenden?', 'End recording?')),
-        content: Text(
-          tr(
-            'Danach siehst du die Auswertung. Du findest sie später unter '
-                '„Touren“.'
-                '${_navigation.active ? ' Die Navigation endet auch.' : ''}',
-            'Next you will see the summary. You can find it later under '
-                '“Tours”.${_navigation.active ? ' The navigation ends too.' : ''}',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, _End.discard),
-            child: Text(tr('Verwerfen', 'Discard')),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(tr('Weiter aufzeichnen', 'Keep recording')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, _End.save),
-            child: Text(tr('Speichern', 'Save')),
-          ),
-        ],
-      ),
-    );
-    if (choice == null || !mounted) return;
-    if (choice == _End.discard &&
-        !await _ask(
-          tr('Tour wirklich verwerfen?', 'Really discard the tour?'),
-          tr(
-            'Die Aufzeichnung wird endgültig gelöscht.',
-            'The recording will be deleted for good.',
-          ),
-          tr('Verwerfen', 'Discard'),
-        )) {
-      return;
-    }
-    if (!mounted) return;
-    final navigator = Navigator.of(context);
-    setState(() => _ending = true);
-    try {
-      final tour = choice == _End.save ? await _recorder.stop() : null;
-      if (choice == _End.discard) await _recorder.discard();
-      await _navigation.stop();
-      if (!mounted) return;
-      if (tour == null) return navigator.pop();
-      unawaited(
-        navigator.pushReplacement(
-          MaterialPageRoute<void>(builder: (_) => TourScreen(tour.id)),
-        ),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _ending = false);
-      showProblem(
-        context,
-        tr(
-          'Das hat nicht geklappt. Die Daten sind noch da, versuche es noch '
-              'einmal.',
-          'That did not work. The data is still there, please try again.',
-        ),
-      );
-    }
-  }
+  Future<void> _end() => endTour(
+    note: _navigation.active
+        ? tr('Die Navigation endet auch.', 'The navigation ends too.')
+        : null,
+    after: _navigation.stop,
+  );
 
   @override
   Widget build(BuildContext context) {
-    if (_ending) {
-      return PopScope(
-        canPop: false,
-        child: Scaffold(
-          body: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const CircularProgressIndicator(),
-                const SizedBox(height: 16),
-                Text(tr('Wird gespeichert …', 'Saving …')),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
+    if (isEnding) return const SavingPage();
     final bottom = MediaQuery.paddingOf(context).bottom;
     final page = Scaffold(
       body: Column(
@@ -557,7 +447,7 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     spacing: 8,
                     children: [
-                      _pulse(context),
+                      PulseRing(_services),
                       Expanded(child: _middle(context, tour, route)),
                       _speed(context),
                     ],
@@ -572,52 +462,9 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-          child: tour == null ? _navigationButtons() : _tourButtons(context),
+          child: tour == null ? _navigationButtons() : TourButtons(onEnd: _end),
         ),
       ],
-    );
-  }
-
-  Widget _pulse(BuildContext context) {
-    final live = _services.live;
-    final scheme = Theme.of(context).colorScheme;
-    final maximum = _services.settings.maxHeartRate;
-    final heart = liveHeartRate(live);
-    final color = heart == null
-        ? scheme.outline
-        : heartColor(heart.toDouble(), maximum);
-    // Nobody rides with less than this part of the maximum.
-    const least = 0.4;
-    double part(double ofMaximum) => (ofMaximum - least) / (1 - least);
-    return RingGauge(
-      part: heart == null ? null : part(heart / (maximum ?? usualMaximum)),
-      color: color,
-      steps: [
-        for (final zone in HeartZone.values)
-          (part(0.5 + 0.1 * zone.index), zoneColor(zone)),
-      ],
-      value: heart == null
-          ? const Text('–')
-          : CountUp(
-              heart.toDouble(),
-              format: (v) => '${v.round()}',
-              milliseconds: _quick,
-            ),
-      unit: 'bpm',
-      symbol: BeatingHeart(beatsPerMinute: heart, color: color, size: 22),
-      note: heart != null
-          ? (maximum == null
-                ? tr('Puls', 'Heart rate')
-                : HeartZone.of(heart, maximum).title)
-          : live.sensorName == null
-          ? tr('Sensor verbinden', 'Connect sensor')
-          : switch (live.sensorState) {
-              SensorState.connected => tr('Puls', 'Heart rate'),
-              SensorState.notWorn => tr('Nicht getragen', 'Not being worn'),
-              SensorState.noPulse => tr('Kein Puls messbar', 'No pulse found'),
-              _ => tr('Sensor wird gesucht', 'Looking for the sensor'),
-            },
-      onTap: () => showSensorSheet(context),
     );
   }
 
@@ -640,7 +487,7 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
           : CountUp(
               speed * 3.6,
               format: (v) => formatDecimal(v, 1),
-              milliseconds: _quick,
+              milliseconds: quickNumber,
             ),
       unit: 'km/h',
       symbol: Icon(
@@ -655,53 +502,21 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
   /// Between the rings: time and distance of the tour, or what is left of the
   /// route.
   Widget _middle(BuildContext context, Tour? tour, PlannedRoute? route) {
-    final theme = Theme.of(context);
-    final faint = theme.textTheme.bodySmall?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-    );
-    Widget number(String label, String value, {Widget? sign}) => Column(
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          spacing: 6,
-          children: [
-            ?sign,
-            Flexible(child: Text(label, maxLines: 1, style: faint)),
-          ],
-        ),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            value,
-            style: theme.textTheme.headlineMedium?.copyWith(
-              height: 1.15,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-      ],
-    );
+    if (tour != null) {
+      return TourNumbers(
+        time: _recorder.elapsed,
+        distance: _recorder.stats.distance,
+        isPaused: _recorder.paused,
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Column(
         spacing: 10,
         children: [
-          if (tour != null) ...[
-            number(
-              tr('Zeit', 'Time'),
-              formatDuration(_recorder.elapsed),
-              sign: RecordingDot(
-                isOn: _clock.value.isEven,
-                isPaused: _recorder.paused,
-              ),
-            ),
-            number(
-              tr('Strecke', 'Distance'),
-              formatDistance(_recorder.stats.distance),
-            ),
-          ] else if (route != null) ...[
-            number(tr('Noch', 'Left'), _left(route)),
-            number(tr('Ankunft', 'Arrival'), _arrival(route)),
+          if (route != null) ...[
+            LabelledNumber(tr('Noch', 'Left'), _left(route)),
+            LabelledNumber(tr('Ankunft', 'Arrival'), _arrival(route)),
           ],
         ],
       ),
@@ -889,70 +704,13 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
 
   static const _profileHeight = 118.0;
 
-  /// Numbers that change every second have to stand still to be read.
-  static const _quick = 250;
-
-  static const _buttonSize = Size.fromHeight(56);
-  static final _buttonShape = RoundedRectangleBorder(
-    borderRadius: BorderRadius.circular(20),
-  );
-
-  Widget _tourButtons(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final paused = _recorder.paused;
-    return Row(
-      children: [
-        Expanded(
-          child: AnimatedSwitcher(
-            duration: motion(context, 250),
-            child: paused
-                ? FilledButton.icon(
-                    key: const ValueKey('resume'),
-                    style: FilledButton.styleFrom(
-                      minimumSize: _buttonSize,
-                      shape: _buttonShape,
-                    ),
-                    onPressed: _recorder.resume,
-                    icon: const Icon(Icons.play_arrow),
-                    label: Text(tr('Weiter', 'Resume')),
-                  )
-                : FilledButton.tonalIcon(
-                    key: const ValueKey('pause'),
-                    style: FilledButton.styleFrom(
-                      minimumSize: _buttonSize,
-                      shape: _buttonShape,
-                    ),
-                    onPressed: _recorder.busy ? null : _recorder.pause,
-                    icon: const Icon(Icons.pause),
-                    label: const Text('Pause'),
-                  ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: FilledButton.icon(
-            style: FilledButton.styleFrom(
-              minimumSize: _buttonSize,
-              shape: _buttonShape,
-              backgroundColor: scheme.error,
-              foregroundColor: scheme.onError,
-            ),
-            onPressed: _recorder.busy ? null : _end,
-            icon: const Icon(Icons.stop),
-            label: Text(tr('Beenden', 'End')),
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _navigationButtons() => Row(
     children: [
       Expanded(
         child: OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
-            minimumSize: _buttonSize,
-            shape: _buttonShape,
+            minimumSize: wideButton,
+            shape: wideButtonShape,
           ),
           onPressed: _recorder.busy ? null : _record,
           icon: const Icon(Icons.fiber_manual_record),
@@ -963,8 +721,8 @@ class _FocusScreenState extends State<FocusScreen> with OpensHere {
       Expanded(
         child: FilledButton(
           style: FilledButton.styleFrom(
-            minimumSize: _buttonSize,
-            shape: _buttonShape,
+            minimumSize: wideButton,
+            shape: wideButtonShape,
           ),
           onPressed: _endNavigation,
           child: Text(tr('Navigation beenden', 'End navigation')),
