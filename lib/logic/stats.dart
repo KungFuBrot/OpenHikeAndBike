@@ -21,6 +21,13 @@ class TrackStats {
   double? lowest;
   double? highest;
 
+  /// Mean of the measured watts while moving, null when nothing measured them.
+  double? get power => _powered == 0 ? null : _work / _powered;
+
+  /// Sum of watts times milliseconds, and the milliseconds.
+  double _work = 0;
+  int _powered = 0;
+
   /// Height at the last point, without the noise of GPS.
   double? get elevation => _smoothed;
 
@@ -67,7 +74,13 @@ class TrackStats {
 
     final speed = p.speed ?? step / seconds;
     _addSpeed(p);
-    if (speed >= sport.minMovingSpeed && dt <= _maxGap) moving += dt;
+    if (speed >= sport.minMovingSpeed && dt <= _maxGap) {
+      moving += dt;
+      if (p.power case final watts?) {
+        _work += watts * dt.inMilliseconds;
+        _powered += dt.inMilliseconds;
+      }
+    }
 
     final fromAnchor = distanceBetween(anchor.position, p.position);
     if (fromAnchor >= _minStep) {
@@ -298,7 +311,7 @@ Tour summarize(Tour tour, List<TrackPoint> track, List<HealthSample> health) {
     moving: stats.moving,
     ascent: stats.ascent,
     maxSpeed: stats.maxSpeed,
-    bike: tour.sport == Sport.cycling ? tour.bike : null,
+    bike: tour.sport == Sport.cycling && !tour.indoor ? tour.bike : null,
     outline: outline([
       for (final p in track)
         if ((p.accuracy ?? 0) <= TrackStats.maxAccuracy) p.position,
@@ -318,6 +331,8 @@ Tour summarize(Tour tour, List<TrackPoint> track, List<HealthSample> health) {
     pauses: pauses,
     note: tour.note,
     favorite: tour.favorite,
+    indoor: tour.indoor,
+    power: stats.power,
   );
 }
 

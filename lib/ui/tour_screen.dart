@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../language.dart';
 import '../logic/given_tour.dart';
+import '../logic/indoor_route.dart';
 import '../logic/tour_view.dart';
 import '../models.dart';
 import '../services.dart';
@@ -73,7 +74,8 @@ class _TourScreenState extends State<TourScreen> {
     if (!mounted) return;
     _data = data;
     if (data == null) return setState(() => _missing = true);
-    _way = GivenTour.repeat(data);
+    // A loop of VeloRoom lies nowhere, so it cannot be planned again.
+    _way = isNowhere(data.tour) ? null : GivenTour.repeat(data);
     await _calculate();
   }
 
@@ -223,13 +225,13 @@ class _TourScreenState extends State<TourScreen> {
                 value: () => _rename(tour),
                 child: Text(tr('Umbenennen', 'Rename')),
               ),
-              if (tour.sport == Sport.cycling)
+              if (tour.sport == Sport.cycling && !tour.indoor)
                 PopupMenuItem(
                   value: () => _changeBike(tour),
                   child: Text(tr('Fahrrad ändern', 'Change bike')),
                 ),
               for (final sport in Sport.values)
-                if (sport != tour.sport)
+                if (sport != tour.sport && !tour.indoor)
                   PopupMenuItem(
                     value: () => _changeSport(sport),
                     child: Text(
@@ -249,7 +251,7 @@ class _TourScreenState extends State<TourScreen> {
       ),
       body: ListView(
         children: [
-          if (view.line.length > 1)
+          if (view.line.length > 1 && !isNowhere(tour))
             SizedBox(
               height: 260,
               child: RideMap(
@@ -276,7 +278,7 @@ class _TourScreenState extends State<TourScreen> {
                     maxHeartRate: _settings.maxHeartRate,
                   ),
                 ),
-                if (_way case final way?) _again(way),
+                if (_way case final way?) _again(way, tour),
                 _note(tour),
                 ..._sections(context, view),
               ],
@@ -322,11 +324,14 @@ class _TourScreenState extends State<TourScreen> {
   }
 
   /// Opens the way of this tour on the planning page.
-  Widget _again(GivenTour way) => Padding(
+  Widget _again(GivenTour way, Tour tour) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
     child: FilledButton.tonalIcon(
       style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-      onPressed: () => Services.of(context).again.value = way,
+      onPressed: () {
+        if (tour.sport == Sport.cycling) _settings.chooseIndoor(tour.indoor);
+        Services.of(context).again.value = way;
+      },
       icon: const Icon(Icons.replay),
       label: Text(switch (way.sport) {
         Sport.cycling => tr('Noch einmal fahren', 'Ride it again'),
@@ -528,7 +533,9 @@ class _TourScreenState extends State<TourScreen> {
         ),
       if (view.power.length > 1)
         SectionCard(
-          title: tr('Leistung, grob geschätzt', 'Power, roughly estimated'),
+          title: view.maxPower == null
+              ? tr('Leistung, grob geschätzt', 'Power, roughly estimated')
+              : tr('Leistung', 'Power'),
           icon: Icons.bolt,
           color: ChartColors.power(context),
           children: [
@@ -536,10 +543,17 @@ class _TourScreenState extends State<TourScreen> {
               StatGrid([
                 Stat(
                   tr('Ø Leistung', 'Avg. power'),
-                  formatPower(p),
+                  view.maxPower == null ? formatPower(p) : '${p.round()} W',
                   icon: Icons.bolt,
                   color: ChartColors.power(context),
                 ),
+                if (view.maxPower case final top?)
+                  Stat(
+                    tr('Max. Leistung', 'Max. power'),
+                    '${top.round()} W',
+                    icon: Icons.keyboard_double_arrow_up,
+                    color: ChartColors.power(context),
+                  ),
               ]),
             chart(
               tr('Leistung', 'Power'),
@@ -617,6 +631,7 @@ class _Headline extends StatelessWidget {
                       '${formatDate(tour.start)}, ${formatTime(tour.start)}',
                     ),
                     if (tour.bike case final bike?) bike.label,
+                    if (tour.indoor) 'Indoor',
                   ].join('  ·  '),
                   style: text.bodyMedium?.copyWith(color: soft),
                 ),

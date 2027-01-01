@@ -58,6 +58,9 @@ class UserSettings extends ChangeNotifier {
   /// The sport chosen last.
   Sport sport = Sport.cycling;
 
+  /// Whether the planned route is for the smart trainer.
+  bool indoor = false;
+
   int? birthYear;
   Sex sex = Sex.unknown;
 
@@ -66,6 +69,10 @@ class UserSettings extends ChangeNotifier {
 
   /// Measured maximum heart rate, null when only the age is known.
   int? measuredMaxHeartRate;
+
+  /// Watts the user can hold for about an hour, null when unknown.
+  int? thresholdPower;
+  static const usualThreshold = 200;
 
   /// The bike used last. Each tour remembers its own.
   BikeKind bike = BikeKind.trekking;
@@ -127,10 +134,12 @@ class UserSettings extends ChangeNotifier {
     map = MapKind.values.asNameMap()[prefs.getString('map')] ?? map;
     backgroundPulse = prefs.getBool('backgroundPulse') ?? true;
     sport = Sport.parse(prefs.getString('sport'));
+    indoor = prefs.getBool('indoor') ?? false;
     birthYear = prefs.getInt('birthYear');
     sex = Sex.values.asNameMap()[prefs.getString('sex')] ?? Sex.unknown;
     height = prefs.getInt('height');
     measuredMaxHeartRate = prefs.getInt('maxHeartRate');
+    thresholdPower = prefs.getInt('thresholdPower');
     bike =
         BikeKind.values.asNameMap()[prefs.getString('bike')] ??
         BikeKind.trekking;
@@ -167,10 +176,12 @@ class UserSettings extends ChangeNotifier {
     await prefs.setString('map', map.name);
     await prefs.setBool('backgroundPulse', backgroundPulse);
     await prefs.setString('sport', sport.name);
+    await prefs.setBool('indoor', indoor);
     await number('birthYear', birthYear);
     await prefs.setString('sex', sex.name);
     await number('height', height);
     await number('maxHeartRate', measuredMaxHeartRate);
+    await number('thresholdPower', thresholdPower);
     await prefs.setString('bike', bike.name);
     for (final kind in BikeKind.values) {
       await number('bikeWeight.${kind.name}', bikeWeights[kind]);
@@ -184,6 +195,8 @@ class UserSettings extends ChangeNotifier {
   }
 
   Future<void> chooseSport(Sport value) => update((s) => s.sport = value);
+
+  Future<void> chooseIndoor(bool value) => update((s) => s.indoor = value);
 
   Future<void> chooseBike(BikeKind value) => update((s) => s.bike = value);
 

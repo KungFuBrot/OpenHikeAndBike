@@ -102,7 +102,7 @@ class TourLibrary extends ChangeNotifier {
               t.outline == null ||
               t.heartSeconds == null ||
               t.maxSpeed == null ||
-              (t.sport == Sport.cycling && t.bike == null),
+              (t.sport == Sport.cycling && !t.indoor && t.bike == null),
         )
         .toList();
     for (final tour in old) {

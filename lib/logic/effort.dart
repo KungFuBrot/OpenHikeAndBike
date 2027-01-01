@@ -42,9 +42,12 @@ class Body {
 double bodyMassIndex(double weight, double height) =>
     weight / pow(height / 100, 2);
 
-/// Calories of a tour from the heart rate, or from speed and climbing when
-/// there is none. Null when the weight is unknown or nothing fits.
+/// Calories of a tour from the measured power, otherwise from the heart rate, or
+/// from speed and climbing when there is none. Null when the weight is unknown or nothing fits.
 double? estimateEnergy(Tour tour, Body body) {
+  // Muscles turn about a quarter of their energy into work. So a kilojoule on
+  // the pedals costs about a kilocalorie.
+  if (tour.power case final watts?) return watts * tour.moving.inSeconds / 1000;
   final weight = body.weight;
   final minutes = tour.duration.inSeconds / 60;
   if (weight == null || minutes <= 0) return null;

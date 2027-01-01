@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 
 import 'controllers/background_controller.dart';
 import 'controllers/health_history.dart';
+import 'controllers/indoor_ride.dart';
 import 'controllers/live_controller.dart';
 import 'controllers/navigation_controller.dart';
 import 'controllers/recorder.dart';
@@ -12,6 +13,7 @@ import 'data/sqlite_store.dart';
 import 'data/tour_store.dart';
 import 'demo/demo_services.dart';
 import 'logic/given_tour.dart';
+import 'logic/indoor_route.dart';
 import 'models.dart';
 import 'services/health_source.dart';
 import 'services/heart_rate_sensor.dart';
@@ -22,6 +24,7 @@ import 'services/step_source.dart';
 import 'services/style_store.dart';
 import 'services/tour_finder.dart';
 import 'services/tour_guide.dart';
+import 'services/trainer.dart';
 
 /// Everything the screens work with.
 class AppServices {
@@ -32,6 +35,7 @@ class AppServices {
     required this.location,
     StepSource steps = const NoSteps(),
     this.phone = const NoSystem(),
+    Trainer? trainer,
     RoutingService? routing,
     TourFinder? finder,
     TourGuide? guide,
@@ -44,12 +48,14 @@ class AppServices {
     sleep = SleepController(health);
     recorder = Recorder(store, library, location, sensor, steps);
     navigation = NavigationController(location, this.routing);
+    indoor = IndoorRide(trainer ?? FtmsTrainer(), recorder);
     background = BackgroundController(
       phone,
       sensor,
       recorder,
       navigation,
       settings,
+      indoor,
     );
   }
 
@@ -68,6 +74,7 @@ class AppServices {
   final styles = StyleStore();
   late final Recorder recorder;
   late final NavigationController navigation;
+  late final IndoorRide indoor;
   late final BackgroundController background;
 
   /// Starts a tour, along the route while one is followed. With another [sport]
@@ -82,6 +89,16 @@ class AppServices {
       name: route?.sport == chosen ? route?.tourName : null,
     );
   }
+
+  /// Starts a ride on the smart trainer, or without one to try it. Returns null
+  /// when it runs, otherwise what is wrong.
+  Future<String?> startIndoor(IndoorRoute route, {bool isTrial = false}) =>
+      indoor.start(
+        route,
+        weight: settings.weight,
+        threshold: settings.thresholdPower ?? UserSettings.usualThreshold,
+        isTrial: isTrial,
+      );
 
   /// A tour the user wants to do again. The planning page takes it.
   final again = ValueNotifier<GivenTour?>(null);
@@ -108,6 +125,7 @@ class AppServices {
       sensor: DemoSensor(),
       location: location,
       steps: DemoSteps(),
+      trainer: DemoTrainer(),
     );
     final navigation = services.navigation;
     navigation.addListener(

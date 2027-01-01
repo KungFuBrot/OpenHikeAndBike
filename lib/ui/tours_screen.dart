@@ -286,10 +286,13 @@ class _TourCard extends StatelessWidget {
                       style: theme.textTheme.titleMedium,
                     ),
                     Text(
-                      tr(
-                        '${formatDate(tour.start)}, ${formatTime(tour.start)} Uhr',
-                        '${formatDate(tour.start)}, ${formatTime(tour.start)}',
-                      ),
+                      [
+                        if (tour.indoor) 'Indoor',
+                        tr(
+                          '${formatDate(tour.start)}, ${formatTime(tour.start)} Uhr',
+                          '${formatDate(tour.start)}, ${formatTime(tour.start)}',
+                        ),
+                      ].join('  ·  '),
                       style: faint,
                     ),
                     const SizedBox(height: 4),

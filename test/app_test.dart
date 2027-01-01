@@ -258,7 +258,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(services.settings.weight, 80.5);
     await enter('Größe', '180');
-    expect(find.text('BMI 24,8'), findsOneWidget);
+    await reveal(SettingsScreen, find.text('BMI 24,8'), -150);
     await enter('Gemessener Maximalpuls', '20');
     expect(find.textContaining('100 bis 230'), findsOneWidget);
     expect(services.settings.maxHeartRate, isNull);

@@ -11,17 +11,18 @@ typedef Insight = (IconData, String);
 /// among [all], in words for the user. A record that was broken later is told
 /// as one of its time.
 List<Insight> insightsOf(Tour tour, Iterable<Tour> all, {int? maxHeartRate}) {
-  final later = all.where(
-    (t) => t.sport == tour.sport && t.start.isAfter(tour.start),
-  );
+  // A ride on the smart trainer has no wind and no traffic.
+  bool isAlike(Tour t) => t.sport == tour.sport && t.indoor == tour.indoor;
+  final later = all.where((t) => isAlike(t) && t.start.isAfter(tour.start));
   final earlier = [
     for (final t in all)
-      if (t.sport == tour.sport &&
-          t.start.isBefore(tour.start) &&
-          t.distance > 0)
-        t,
+      if (isAlike(t) && t.start.isBefore(tour.start) && t.distance > 0) t,
   ]..sort((a, b) => b.start.compareTo(a.start));
   final (one, many) = switch (tour.sport) {
+    Sport.cycling when tour.indoor => (
+      tr('Indoor-Fahrt', 'indoor ride'),
+      tr('Indoor-Fahrten', 'indoor rides'),
+    ),
     Sport.cycling => (
       tr('Radtour', 'bike tour'),
       tr('Radtouren', 'bike tours'),

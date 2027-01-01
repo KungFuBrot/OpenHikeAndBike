@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart' show compute;
 import 'package:latlong2/latlong.dart';
 
@@ -21,6 +23,7 @@ class TourView {
     required this.descent,
     required this.highest,
     required this.averagePower,
+    required this.maxPower,
     required this.steps,
     required this.oxygen,
   });
@@ -45,6 +48,9 @@ class TourView {
   final double descent;
   final double? highest;
   final double? averagePower;
+
+  /// Only known when a smart trainer has measured the power.
+  final double? maxPower;
   final double? steps;
   final double? oxygen;
 
@@ -84,7 +90,12 @@ class TourView {
         if (value < 35) speed.add(ChartPoint(seconds(p.time), value * 3.6));
       }
     }
-    final cycling = tour.sport == Sport.cycling;
+    final measured = [
+      for (final p in data.track)
+        if (p.power case final watts? when !pauses.cover(p.time))
+          ChartPoint(seconds(p.time), watts),
+    ];
+    final cycling = tour.sport == Sport.cycling && measured.isEmpty;
     List<PowerStretch> power([
       Duration stretch = const Duration(seconds: 30),
     ]) => [
@@ -103,12 +114,14 @@ class TourView {
       speed: thinOut(speed),
       elevation: thinOut(elevation),
       power: thinOut([
+        ...measured,
         for (final p in power(const Duration(minutes: 1)))
           ChartPoint(seconds(p.time), p.watts),
       ]),
       descent: stats.descent,
       highest: stats.highest,
-      averagePower: meanPower(power()),
+      averagePower: tour.power ?? meanPower(power()),
+      maxPower: measured.isEmpty ? null : measured.map((p) => p.y).reduce(max),
       steps: amountWithin(
         data.health,
         HealthKind.steps,

@@ -10,6 +10,7 @@ Android app for hiking and cycling, built with Flutter. Until version 1.8 it was
 - **Record:** bike tours and hikes with GPS track and health data, with pauses and an evaluation at the end.
 - **Focus:** one screen with map, next turn, heart rate, speed and height profile.
 - **Plan and navigate:** routes and round trips that prefer cycle paths and suit your bike, with turn-by-turn guidance.
+- **Indoor:** ride a virtual road on a smart trainer, along three loops or your own route. Made for the Van Rysel D100.
 - **Ready-made tours:** follow a GPX file or a signposted cycle route or hiking trail nearby.
 - **Tours and analysis:** favourites, notes, doing a tour again, heart rate zones, export and import.
 
